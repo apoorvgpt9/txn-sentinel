@@ -5,3 +5,7 @@ __pycache__/
 .venv/
 dbt/target/
 data/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+build/

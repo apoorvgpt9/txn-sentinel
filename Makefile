@@ -1,0 +1,40 @@
+SHELL := /bin/bash
+.DEFAULT_GOAL := help
+# Profiles started by `make up`. Tests pass a narrower set, e.g. `make up PROFILES=core`.
+PROFILES ?= core,stream,batch,obs
+COMPOSE := COMPOSE_PROFILES=$(PROFILES) docker compose
+ALL_PROFILES := COMPOSE_PROFILES=core,stream,batch,obs docker compose
+
+.PHONY: help up down test lint fmt e2e demo loc
+
+help:
+	@grep -E '^[a-z]+:.*## ' $(MAKEFILE_LIST) | sed 's/:.*## /\t/'
+
+.env:
+	cp .env.example .env
+
+up: .env ## start the platform (all profiles unless PROFILES is set)
+	$(COMPOSE) up -d --build --wait --wait-timeout 600
+
+down: ## stop everything and delete volumes
+	$(ALL_PROFILES) down -v --remove-orphans
+
+test: ## unit tests (no docker)
+	uv run pytest tests/unit -q
+
+lint: ## ruff lint + format check
+	uv run ruff check .
+	uv run ruff format --check .
+
+fmt:
+	uv run ruff check --fix .
+	uv run ruff format .
+
+e2e: up ## end-to-end tests against the compose stack (brings it up if needed)
+	set -a; source .env; set +a; uv run pytest tests/e2e -v
+
+demo: up ## end-to-end scenario from an empty state with a pass/fail summary
+	set -a; source .env; set +a; uv run python -m sentinel.demo
+
+loc: ## hand-written Python + SQL line count (SPEC C4 budget: 5000)
+	@scripts/loc.sh
