@@ -33,7 +33,7 @@ services:
       - redpanda start
       - --mode dev-container
       - --smp 1
-      - --memory 1G
+      - --memory 768M
       - --reserve-memory 0M
       - --overprovisioned
       - --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:19092
@@ -42,7 +42,7 @@ services:
       - --rpc-addr redpanda:33145
       - --advertise-rpc-addr redpanda:33145
     ports: ["19092:19092", "18081:18081", "19644:9644"]
-    mem_limit: 1280m
+    mem_limit: 1024m
     healthcheck:
       test: ["CMD-SHELL", "rpk cluster health | grep -E 'Healthy:.+true'"]
       interval: 5s
@@ -95,7 +95,7 @@ services:
       HEAP_OPTS: -Xms256m -Xmx512m
     ports: ["18083:8083"]
     restart: unless-stopped
-    mem_limit: 1g
+    mem_limit: 768m
     healthcheck:
       test: ["CMD-SHELL", "curl -fs localhost:8083/connectors"]
       interval: 5s
@@ -159,7 +159,7 @@ services:
         jobmanager.rpc.address: jobmanager
         rest.address: jobmanager
         jobmanager.memory.process.size: 900m
-        taskmanager.memory.process.size: 1500m
+        taskmanager.memory.process.size: 1300m
         taskmanager.numberOfTaskSlots: 4
         parallelism.default: 1
         state.backend.type: rocksdb
@@ -186,7 +186,7 @@ services:
     depends_on:
       jobmanager: {condition: service_healthy}
     restart: unless-stopped
-    mem_limit: 1600m
+    mem_limit: 1400m
 
   flink-sql:  # one-shot: submits the detection pipeline (one job, statement set) unless already running
     <<: *flink
@@ -228,6 +228,11 @@ services:
       APP_DB_PASSWORD: ${APP_DB_PASSWORD}
       DBT_LOG_PATH: /tmp/dbt-logs
       DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
+      # OpenLineage: Airflow task events (provider) and dbt model-level lineage (dbt-ol) both go to Marquez.
+      AIRFLOW__OPENLINEAGE__TRANSPORT: '{"type": "http", "url": "http://marquez:5000", "endpoint": "api/v1/lineage"}'
+      AIRFLOW__OPENLINEAGE__NAMESPACE: txn-sentinel
+      OPENLINEAGE_URL: http://marquez:5000
+      OPENLINEAGE_NAMESPACE: txn-sentinel
     volumes:
       - ./dbt:/opt/sentinel/dbt:ro
       - ./src:/opt/sentinel/src:ro
@@ -243,6 +248,37 @@ services:
       retries: 30
     restart: unless-stopped
     mem_limit: 2048m
+
+  marquez:  # OpenLineage backend (stretch): lineage of the batch DAG and every dbt model
+    image: marquezproject/marquez:0.51.1
+    profiles: [batch]
+    environment:
+      MARQUEZ_CONFIG: /opt/marquez/marquez.yml
+      MARQUEZ_DB_PASSWORD: ${APP_DB_PASSWORD}
+      JAVA_OPTS: -Xmx320m
+    volumes: ["./infra/marquez/marquez.yml:/opt/marquez/marquez.yml:ro"]
+    ports: ["15000:5000"]
+    depends_on:
+      postgres: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs localhost:5001/healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+    mem_limit: 576m
+
+  marquez-web:
+    image: marquezproject/marquez-web:0.51.1
+    profiles: [batch]
+    environment:
+      MARQUEZ_HOST: marquez
+      MARQUEZ_PORT: "5000"
+      WEB_PORT: "3000"
+    ports: ["13001:3000"]
+    depends_on:
+      marquez: {condition: service_healthy}
+    mem_limit: 192m
 
   prometheus:
     image: prom/prometheus:v2.54.1

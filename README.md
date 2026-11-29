@@ -57,6 +57,7 @@ a PASS/FAIL summary (about 2-3 minutes after images are built; exit code 1 on an
 make up          # start everything (or: make up PROFILES=core,stream)
 make e2e         # 18 end-to-end tests against the running stack (brings it up if needed)
 make test lint   # unit tests and ruff, no Docker needed
+make schema-demo # contract evolution: compatible v2 accepted, breaking change refused by the registry
 make loc         # hand-written Python + SQL line count against the 5,000-line budget
 make down        # stop and delete all volumes
 ```
@@ -68,9 +69,10 @@ make down        # stop and delete all volumes
 | Flink UI | http://localhost:18082 |
 | Airflow (user `admin`, password printed in the container log) | http://localhost:18080 |
 | Prometheus | http://localhost:19090 |
+| Marquez lineage UI / API | http://localhost:13001, http://localhost:15000 |
 
 Compose profiles: `core` (Redpanda, Postgres, Debezium, bootstrap, alert-sink, API), `stream` (Flink, generator),
-`batch` (lander, Airflow), `obs` (Prometheus, Grafana). Every service has a `mem_limit`; they sum to 9,920 MiB, and a
+`batch` (lander, Airflow, Marquez), `obs` (Prometheus, Grafana). Every service has a `mem_limit`; they sum to 9,976 MiB, and a
 unit test keeps it under 10 GB.
 
 ## What the demo proves
@@ -89,6 +91,17 @@ unit test keeps it under 10 GB.
 
 The e2e suite ([tests/e2e](tests/e2e)) proves the rest, including tampering one audit row, replaying an alert, and a
 deliberately corrupted landed batch that the DQ gate blocks from publishing.
+
+## Stretch items
+
+- **Lineage (OpenLineage -> Marquez).** The dbt task runs through `dbt-ol`, which emits one OpenLineage event per
+  model with its input and output datasets; Airflow's OpenLineage provider emits task events. After a DAG run, Marquez
+  shows `fct_rule_precision` tracing back through staging to the bronze topics
+  ([test_s1_lineage.py](tests/e2e/test_s1_lineage.py)).
+- **Schema evolution.** `make schema-demo` asks the registry about two candidates in
+  [contracts/evolution](contracts/evolution): a v2 adding an optional `merchant_category` is compatible and registered;
+  changing `amount` to a string is refused with HTTP 409. A v2 event then flows through the unchanged Flink job
+  ([test_s2_schema_evolution.py](tests/e2e/test_s2_schema_evolution.py)).
 
 ## Measured on the build machine
 

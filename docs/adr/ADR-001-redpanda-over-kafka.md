@@ -23,7 +23,7 @@ Connect/Debezium, Airflow and Postgres. Every client speaks only the Kafka proto
   which bank procurement will review; a smaller operator community; Kafka feature parity must be checked per feature.
 
 ## Decision
-Run one Redpanda node: `redpandadata/redpanda:v24.2.7` with `--smp 1 --memory 1G --mode dev-container`, a 1,280 MiB
+Run one Redpanda node: `redpandadata/redpanda:v24.2.7` with `--smp 1 --memory 768M --mode dev-container`, a 1,024 MiB
 `mem_limit`, and the Schema Registry in the same container ([docker-compose.yml](../../docker-compose.yml)).
 
 The image comes from Docker Hub, because the build VM's proxy blocks `docker.redpanda.com` and SPEC C6 prefers Docker

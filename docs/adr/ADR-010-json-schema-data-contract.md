@@ -43,8 +43,10 @@ JSON Schema:
   known issue.
 - Money is a JSON number: a float in the generator, `DECIMAL(12,2)` in Flink. That is tolerable for synthetic data,
   but not for a real payments contract.
-- `BACKWARD` is configured, but the repo does not demonstrate an incompatible change being rejected. That is a SPEC
-  stretch item.
+- `BACKWARD` is enforced by the registry, not just configured: `make schema-demo`
+  ([contract.py](../../src/sentinel/contract.py), candidates in [contracts/evolution](../../contracts/evolution)) registers
+  a v2 that adds an optional `merchant_category` and has a change of `amount` to a string refused with HTTP 409; the
+  [stretch e2e test](../../tests/e2e/test_s2_schema_evolution.py) also shows a v2 event flowing through Flink unchanged.
 - Only `txns.raw` has a registered contract. `alerts.v1` is constrained where it lands (Postgres `NOT NULL` / `CHECK`)
   and the marts by enforced dbt contracts. The CDC topics and `txns.enriched` have none.
 

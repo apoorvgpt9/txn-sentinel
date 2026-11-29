@@ -49,8 +49,9 @@ constraints. The batch steps run with that venv's interpreter.
   nothing else.
 - The hourly schedule does nothing until someone unpauses the DAG. The e2e tests trigger runs with
   `airflow dags test`.
-- Airflow sees four tasks, not dbt's model graph, so per-model lineage lives only in dbt artifacts. OpenLineage is a
-  SPEC stretch item.
+- Airflow sees four tasks, not dbt's model graph. Per-model lineage comes from OpenLineage instead: the dbt task runs
+  `dbt-ol`, which emits one event per model with input and output datasets, and the Airflow OpenLineage provider emits
+  task events; both land in Marquez ([test_s1_lineage.py](../../tests/e2e/test_s1_lineage.py)).
 - The gate is a few dozen lines of our own code rather than a framework feature, plus a second dependency set to
   maintain in the image.
 

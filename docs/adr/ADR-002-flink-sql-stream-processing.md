@@ -44,7 +44,7 @@ the Python+SQL line budget. The Quix fallback was not needed; M2 went green insi
 
 ## Consequences
 - Rules are short, reviewable SQL, and each carries a `rule_version` literal.
-- Flink is the largest memory consumer: 1 GiB jobmanager and 1,600 MiB taskmanager `mem_limit`s, plus a 512 MiB
+- Flink is the largest memory consumer: 1 GiB jobmanager and 1,400 MiB taskmanager `mem_limit`s, plus a 512 MiB
   one-shot SQL client.
 - The UDAF adds a second toolchain. It keeps every 30-day amount per account and sorts them for each row, which costs
   O(n log n) per event. That is fine for retail volumes only.

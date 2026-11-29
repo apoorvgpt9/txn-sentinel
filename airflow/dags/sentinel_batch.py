@@ -8,7 +8,8 @@ from airflow.operators.bash import BashOperator
 STEP = (
     "/opt/dbt-venv/bin/python -m sentinel.batch {step} --run-id '{{{{ run_id }}}}' --target /tmp/dbt/{{{{ run_id }}}}"
 )
-DBT = "/opt/dbt-venv/bin/dbt {cmd} --project-dir /opt/sentinel/dbt --target-path /tmp/dbt/{{{{ run_id }}}}"
+# dbt-ol wraps dbt and emits OpenLineage events per model to Marquez (it looks `dbt` up on PATH).
+DBT = "PATH=/opt/dbt-venv/bin:$PATH {exe} {cmd} --project-dir /opt/sentinel/dbt --target-path /tmp/dbt/{{{{ run_id }}}}"
 
 with DAG(
     "sentinel_batch",
@@ -23,7 +24,8 @@ with DAG(
     build = BashOperator(
         task_id="dbt_build",
         bash_command=(
-            f'{DBT.format(cmd="build")}; rc=$?; {DBT.format(cmd="source freshness")}; [ "$rc" -le 1 ] || exit "$rc"'
+            f"{DBT.format(exe='dbt-ol', cmd='build')}; rc=$?; {DBT.format(exe='dbt', cmd='source freshness')}; "
+            '[ "$rc" -le 1 ] || exit "$rc"'
         ),
     )
     gate = BashOperator(task_id="dq_gate", bash_command=STEP.format(step="gate"), skip_on_exit_code=99)

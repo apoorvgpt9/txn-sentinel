@@ -57,8 +57,10 @@ exercised on the build VM (4 vCPU / 16 GB, all compose profiles up); statements 
 - `txns.raw` is registered as `txns.raw-value` with BACKWARD compatibility
   ([ADR-010](adr/ADR-010-json-schema-data-contract.md)). Adding an optional field is the expected evolution: the
   generator validates against the latest registered version, Flink ignores undeclared JSON fields, and dbt staging
-  extracts fields by name, so nothing downstream breaks. Renaming or removing a required field is what the
-  compatibility check exists to refuse; that rejection path is not covered by a test in this repo.
+  extracts fields by name, so nothing downstream breaks. Renaming or retyping a field is what the compatibility
+  check refuses: `make schema-demo` registers a v2 with an optional `merchant_category` and has `amount` as a string
+  rejected with HTTP 409 (**tested** in [test_s2_schema_evolution.py](../tests/e2e/test_s2_schema_evolution.py),
+  which also sends a v2 event through the unchanged Flink job).
 - CDC: Debezium emits the new column in `after`; Flink declares only the columns it uses; dbt staging reads by key.
   A column rename would surface as `not_null` failures in staging, and the gate would hold the previous marts.
 - Marts carry enforced dbt contracts, so a change to a published column's name or type fails the build instead of

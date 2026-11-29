@@ -6,16 +6,17 @@ import uuid
 import psycopg
 
 from sentinel import generator, settings
-from sentinel.contract import CONTRACT_DIR, http_json
+from sentinel.contract import CONTRACT_DIR, SR_CT, http_json
 
 from .conftest import PG_DSN, consume
 
 
 def test_contract_is_registered_with_backward_compatibility():
     reg = settings.SCHEMA_REGISTRY_URL
-    latest = http_json("GET", f"{reg}/subjects/txns.raw-value/versions/latest")
-    assert latest["schemaType"] == "JSON"
-    assert json.loads(latest["schema"]) == json.loads((CONTRACT_DIR / "txns.raw.schema.json").read_text())
+    v1 = (CONTRACT_DIR / "txns.raw.schema.json").read_text()
+    # Looking a schema up under a subject returns its version if (and only if) it is registered there.
+    found = http_json("POST", f"{reg}/subjects/txns.raw-value", {"schemaType": "JSON", "schema": v1}, SR_CT)
+    assert found["version"] >= 1 and json.loads(found["schema"]) == json.loads(v1)
     assert http_json("GET", f"{reg}/config/txns.raw-value")["compatibilityLevel"] == "BACKWARD"
 
 

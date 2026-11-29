@@ -1,7 +1,7 @@
 # PROGRESS
 
 ## Status
-M0 DONE (commit f8158a6, CI run https://github.com/apoorvgpt9/txn-sentinel/actions/runs/46247037892, LOC 17) | M1 DONE (commit eef325c; CI green from run 46249852435 onward, LOC 410) | M2 DONE (commit 44c9cb5, CI run https://github.com/apoorvgpt9/txn-sentinel/actions/runs/46249852435) | M3 DONE (commit a2b0860, CI run https://github.com/apoorvgpt9/txn-sentinel/actions/runs/46250400553, LOC 1090) | M4 DONE (commit d452758, CI run https://github.com/apoorvgpt9/txn-sentinel/actions/runs/46252122179, LOC 1455) | M5 DONE (commit 76d5d0f, CI run https://github.com/apoorvgpt9/txn-sentinel/actions/runs/46252715330, LOC 1459) | M6 IN PROGRESS
+M0 DONE (commit f8158a6, CI run https://github.com/apoorvgpt9/txn-sentinel/actions/runs/46247037892, LOC 17) | M1 DONE (commit eef325c; CI green from run 46249852435 onward, LOC 410) | M2 DONE (commit 44c9cb5, CI run https://github.com/apoorvgpt9/txn-sentinel/actions/runs/46249852435) | M3 DONE (commit a2b0860, CI run https://github.com/apoorvgpt9/txn-sentinel/actions/runs/46250400553, LOC 1090) | M4 DONE (commit d452758, CI run https://github.com/apoorvgpt9/txn-sentinel/actions/runs/46252122179, LOC 1455) | M5 DONE (commit 76d5d0f, CI run https://github.com/apoorvgpt9/txn-sentinel/actions/runs/46252715330, LOC 1459) | M6 DONE (commit f9ee7c1, CI run https://github.com/apoorvgpt9/txn-sentinel/actions/runs/46255103872 incl. `make demo` job, LOC 1740) | S1 lineage IN PROGRESS | S2 schema evolution IN PROGRESS | S3 rules-as-data TODO
 
 ## Decisions
 - 2026-11-29 09:15 Docker daemon is not running in the cloud VM by default; started `dockerd` manually. `docker.redpanda.com`
@@ -46,6 +46,16 @@ M0 DONE (commit f8158a6, CI run https://github.com/apoorvgpt9/txn-sentinel/actio
   case ageing are Grafana Postgres panels (read-only grafana_ro login) instead of extra exporter code.
   Measured locally: p50 5.6 s, p95 6.5 s at 50.1 TPS over 10 min (n=10 alerts).
 - 2026-11-29 10:35 Generator starts only after the Flink job is submitted, so latency never includes a start-up backlog.
+- 2026-11-29 11:00 Failure drills run by hand and written up in docs/DESIGN.md: TaskManager kill (restored from
+  checkpoint in ~20 s, 2 duplicate alerts absorbed) and two 30 s broker outages (everything resumed, no restarts).
+- 2026-11-29 11:00 Airflow container was OOM-killed at 1.5 GB (DuckDB sizes its memory to the host). Fixed with
+  DuckDB memory_limit 512MB, one webserver worker, Airflow mem_limit 2 GB; Redpanda/Connect/TaskManager trimmed so the
+  total stays under 10 GB (now 9,976 MiB including Marquez).
+- 2026-11-29 11:05 ADRs and INTERVIEW.md drafted by subagents from the code, then reviewed and corrected against
+  docker-compose.yml (memory figures) and the actual fault-drill procedure.
+- 2026-11-29 11:10 Stretch S1: OpenLineage via dbt-ol (per-model dataset lineage) + Airflow provider -> Marquez 0.51.1
+  in the batch profile, sharing the platform Postgres (own database). Stretch S2: `make schema-demo` + contract
+  candidates; Redpanda 24.2 does enforce JSON Schema BACKWARD compatibility (verified: TYPE_CHANGED -> 409).
 
 ## Known issues
 - Poison messages on txns.raw (non-JSON) are skipped by Flink's json format (ignore-parse-errors) without a DLQ;

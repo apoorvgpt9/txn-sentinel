@@ -8,7 +8,7 @@ ifdef HTTPS_PROXY
 export COMPOSE_FILE := docker-compose.yml:docker-compose.proxy.yml
 endif
 
-.PHONY: help up down test lint fmt e2e demo loc
+.PHONY: help up down test lint fmt e2e demo schema-demo loc
 
 help:
 	@grep -E '^[a-z]+:.*## ' $(MAKEFILE_LIST) | sed 's/:.*## /\t/'
@@ -41,6 +41,9 @@ demo: .env ## end-to-end scenario from an empty state with a pass/fail summary
 	$(MAKE) down
 	$(MAKE) up
 	set -a; source .env; set +a; uv run python -m sentinel.demo
+
+schema-demo: ## contract evolution: backward-compatible v2 accepted, breaking change rejected by the registry
+	set -a; source .env; set +a; uv run python -m sentinel.contract
 
 loc: ## hand-written Python + SQL line count (SPEC C4 budget: 5000)
 	@scripts/loc.sh

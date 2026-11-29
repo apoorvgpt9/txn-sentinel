@@ -8,13 +8,12 @@ from pathlib import Path
 from confluent_kafka.admin import AdminClient, NewTopic
 
 from sentinel import settings
-from sentinel.contract import CONTRACT_DIR, http_json
+from sentinel.contract import CONTRACT_DIR, SR_CT, http_json, register
 
 log = logging.getLogger("bootstrap")
 INFRA = Path(__file__).resolve().parents[2] / "infra"
 # Keyed by account_id, so 3 partitions keep per-account order while allowing parallel consumers.
 TOPICS = {"txns.raw": 3, "txns.enriched": 3, "txns.late": 1, "alerts.v1": 1}
-SR_CT = "application/vnd.schemaregistry.v1+json"
 
 
 def create_topics() -> None:
@@ -29,14 +28,9 @@ def create_topics() -> None:
 def register_contract(subject: str, path: Path) -> int:
     reg = settings.SCHEMA_REGISTRY_URL
     http_json("PUT", f"{reg}/config/{subject}", {"compatibility": "BACKWARD"}, SR_CT)
-    out = http_json(
-        "POST",
-        f"{reg}/subjects/{subject}/versions",
-        {"schemaType": "JSON", "schema": path.read_text()},
-        SR_CT,
-    )
-    log.info("contract %s registered with id %s", subject, out["id"])
-    return out["id"]
+    schema_id = register(reg, subject, path.read_text())  # idempotent: an existing schema keeps its id
+    log.info("contract %s registered with id %s", subject, schema_id)
+    return schema_id
 
 
 def register_connector(name: str, path: Path, timeout_s: float = 120) -> None:
