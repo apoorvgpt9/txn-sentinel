@@ -25,7 +25,7 @@ why we kept it rather than switching, because "why not Dagster" is a standard in
 
 ## Decision
 Run Airflow 2.10.3 with `airflow standalone` in one container ([docker-compose.yml](../../docker-compose.yml),
-1,536 MiB `mem_limit`): scheduler and webserver, a SQLite metadata DB and the SequentialExecutor.
+2,048 MiB `mem_limit`): scheduler and webserver, a SQLite metadata DB and the SequentialExecutor.
 
 The DAG is [sentinel_batch.py](../../airflow/dags/sentinel_batch.py): hourly, `catchup=False`,
 `max_active_runs=1`, paused at creation. It has four `BashOperator`s:

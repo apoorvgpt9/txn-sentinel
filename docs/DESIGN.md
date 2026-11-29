@@ -28,8 +28,9 @@ exercised on the build VM (4 vCPU / 16 GB, all compose profiles up); statements 
   needs RF 3, `min.insync.replicas=2`, rack-aware placement ([ADR-001](adr/ADR-001-redpanda-over-kafka.md)).
 
 ### Flink restart from checkpoint
-- **Tested:** `docker kill` of the TaskManager. The JobManager noticed within ~15 s, the job went RESTARTING and was
-  RUNNING again about 20 s after the kill, restored from checkpoint 36. The alert sink counted 2 duplicate alerts
+- **Tested:** `docker kill` of the TaskManager, then `docker start` 3 s later (standing in for the orchestrator; the
+  compose `restart: unless-stopped` policy does not fire after a manual kill). The JobManager noticed within ~15 s,
+  the job went RESTARTING and was RUNNING again about 20 s after the kill, restored from checkpoint 36. The alert sink counted 2 duplicate alerts
   (`alerts_duplicate_total`) and the database still had one row per `alert_id`.
 - Checkpoints go to the `flink-data` volume every 10 s. The worst case after a TaskManager loss is re-processing about
   10 s of input plus the 5 s watermark buffer; duplicates are absorbed downstream ([ADR-008](adr/ADR-008-idempotent-sinks-over-exactly-once.md)).
@@ -87,7 +88,7 @@ exercised on the build VM (4 vCPU / 16 GB, all compose profiles up); statements 
 | Component | Today | At 10,000 TPS |
 |---|---|---|
 | Broker | 1 Redpanda node, `txns.raw` 3 partitions | 3+ brokers, RF 3, ~48 partitions keyed by account (4 MB/s ingress, trivial throughput; ~2.4 TB per week of retention before replication, estimate) |
-| Flink | parallelism 1, one 1.5 GB TaskManager | parallelism ~16-32, RocksDB on local SSD, checkpoints to S3, watermark alignment across partitions |
+| Flink | parallelism 1, one 1.6 GB TaskManager | parallelism ~16-32, RocksDB on local SSD, checkpoints to S3, watermark alignment across partitions |
 | R4 state | `RANGE 30 DAY` OVER window keeps every retail txn for 30 days per account | not viable: 30 days at 10k TPS is ~26 billion rows (estimate). Replace with a per-account quantile sketch in a `KeyedProcessFunction`, or a batch-computed baseline served through a lookup join |
 | R1-R3 state | MATCH_RECOGNIZE partials per account | fine: bounded by 10 min / 24 h (structuring band only) / 60 min |
 | Temporal join | versioned customers/accounts in state | grows with the customer base, not TPS (tens of GB for tens of millions of accounts, estimate) |

@@ -96,12 +96,12 @@ All numbers come from a single local 4 vCPU / 16 GB VM with all profiles up; the
 
 | What | Result |
 |---|---|
-| Alert latency, last evidence event -> case row (10-min window, ~10-15 alerts) | p50 5.5-5.6 s, p95 6.0-6.5 s at 50 TPS |
+| Alert latency, last evidence event -> case row, `make demo` (every alert through Flink) | p50 5.5 s, p95 6.0 s at 50 TPS (small sample, ~10 alerts) |
 | `make demo` from empty state (images cached) | 9/9 PASS in 2 min 15 s |
 | `make e2e` | 18 tests in about 4 minutes |
 | Kill the Flink TaskManager | job restored from the latest checkpoint and RUNNING again ~20 s later; 2 re-emitted alerts absorbed by the idempotent sink |
 | Stop Redpanda for 30 s | generator, Flink job, alert sink and lander all recovered without intervention |
-| Hand-written Python + SQL | about 1,500 lines (`make loc`; budget 5,000) |
+| Hand-written Python + SQL | 1,740 non-blank lines (`make loc`; budget 5,000) |
 
 ![Grafana dashboard](docs/grafana-dashboard.png)
 

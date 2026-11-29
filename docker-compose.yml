@@ -94,6 +94,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       HEAP_OPTS: -Xms256m -Xmx512m
     ports: ["18083:8083"]
+    restart: unless-stopped
     mem_limit: 1g
     healthcheck:
       test: ["CMD-SHELL", "curl -fs localhost:8083/connectors"]
@@ -132,6 +133,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    restart: unless-stopped
     mem_limit: 256m
 
   generator:
@@ -144,6 +146,7 @@ services:
       GEN_SEED: ${GEN_SEED:-}  # empty => fresh seed per start
     depends_on:  # start producing once detection runs, so latency metrics never include a start-up backlog
       flink-sql: {condition: service_completed_successfully}
+    restart: unless-stopped
     mem_limit: 256m
 
   jobmanager:
@@ -166,6 +169,7 @@ services:
         state.savepoints.dir: file:///flink-data/savepoints
         metrics.reporter.prom.factory.class: org.apache.flink.metrics.prometheus.PrometheusReporterFactory
         metrics.reporter.prom.port: 9249
+    restart: unless-stopped
     mem_limit: 1g
     healthcheck:
       test: ["CMD-SHELL", "curl -fs localhost:8081/overview"]
@@ -181,6 +185,7 @@ services:
       FLINK_PROPERTIES: *flink-props
     depends_on:
       jobmanager: {condition: service_healthy}
+    restart: unless-stopped
     mem_limit: 1600m
 
   flink-sql:  # one-shot: submits the detection pipeline (one job, statement set) unless already running
@@ -203,6 +208,7 @@ services:
     volumes: ["./infra/connect:/config:ro", "lake:/lake"]
     depends_on:
       bootstrap: {condition: service_completed_successfully}
+    restart: unless-stopped
     mem_limit: 256m
 
   airflow:  # standalone (scheduler + webserver + SQLite) in one container; dbt-duckdb in its own venv
@@ -235,6 +241,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 30
+    restart: unless-stopped
     mem_limit: 2048m
 
   prometheus:
