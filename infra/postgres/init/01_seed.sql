@@ -51,7 +51,7 @@ FROM generate_series(1, 3000) AS i
 JOIN core.customers c
   ON c.customer_id = 'CUST-' || lpad((CASE WHEN i <= 2000 THEN i ELSE 1 + (i * 7919) % 2000 END)::text, 6, '0');
 
--- From here on, every KYC tier change made by the core system is also appended to kyc_history.
+-- From here on the core system logs every KYC tier it assigns: on onboarding and on every change.
 CREATE FUNCTION core.log_kyc_change() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF NEW.kyc_tier IS DISTINCT FROM OLD.kyc_tier THEN
@@ -63,3 +63,12 @@ BEGIN
 END $$;
 CREATE TRIGGER customers_kyc_change BEFORE UPDATE OF kyc_tier ON core.customers
     FOR EACH ROW EXECUTE FUNCTION core.log_kyc_change();
+
+CREATE FUNCTION core.log_kyc_onboarding() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    INSERT INTO core.kyc_history (customer_id, kyc_tier, valid_from, reason)
+    VALUES (NEW.customer_id, NEW.kyc_tier, NEW.updated_at, 'onboarding');
+    RETURN NULL;
+END $$;
+CREATE TRIGGER customers_kyc_onboarding AFTER INSERT ON core.customers
+    FOR EACH ROW EXECUTE FUNCTION core.log_kyc_onboarding();

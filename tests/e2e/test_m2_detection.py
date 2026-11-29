@@ -2,80 +2,16 @@
 a late event lands in txns.late. Needs the stream profile (Flink job + generator moving event time)."""
 
 import hashlib
-import json
 import time
-import uuid
 
-import psycopg
 import pytest
-from confluent_kafka import Producer
 
-from sentinel.contract import CONTRACT_DIR, make_validator
-
-from .conftest import BOOTSTRAP, PG_DSN, consume
-
-VALIDATE = make_validator(json.loads((CONTRACT_DIR / "txns.raw.schema.json").read_text()))
-CITY = {"Mumbai": (19.076, 72.8777), "Delhi": (28.6139, 77.209), "Pune": (18.5204, 73.8567)}
+from .conftest import consume, retail_accounts, send, txn
 
 
 @pytest.fixture(scope="module")
 def accounts():
-    """Fresh retail accounts for this run, created through the core-banking DB so they flow via CDC."""
-    n = uuid.uuid4().int % 90_000 + 9_900_000
-    names = ["r1", "r2", "r3", "r4", "benign", "late"]
-    accts = {k: f"ACC-{n + i:07d}" for i, k in enumerate(names)}
-    cust = f"CUST-{n % 1_000_000:06d}"
-    with psycopg.connect(PG_DSN, autocommit=True) as conn:
-        conn.execute(
-            "insert into core.customers (customer_id, full_name, phone, home_city, kyc_tier, created_at) "
-            "values (%s, 'Test Customer', '+91-00000-99999', 'Mumbai', 'MIN', now()) on conflict do nothing",
-            (cust,),
-        )
-        for a in accts.values():
-            conn.execute(
-                "insert into core.accounts (account_id, customer_id, account_type, opened_at) "
-                "values (%s, %s, 'SAVINGS', now())",
-                (a, cust),
-            )
-    # Accounts must be in the versioned CDC table before their first txn's event time.
-    got = consume(
-        "cdc.accounts",
-        lambda v: v["after"] and v["after"]["account_id"] in accts.values(),
-        n=len(accts),
-        timeout=60,
-    )
-    assert len(got) == len(accts)
-    time.sleep(1)
-    return accts
-
-
-def txn(account, amount, payee, city="Mumbai", ts=None):
-    lat, lon = CITY[city]
-    t = {
-        "txn_id": f"TXN-{uuid.uuid4().hex[:20]}",
-        "event_ts": ts or int(time.time() * 1000),
-        "account_id": account,
-        "channel": "UPI",
-        "amount": amount,
-        "currency": "INR",
-        "payee_id": f"payee-{payee:06d}@fakeupi",
-        "city": city,
-        "lat": lat,
-        "lon": lon,
-        "device_id": "DEV-9999999",
-        "card_masked": None,
-        "is_injected_fraud": False,
-        "injected_pattern": None,
-    }
-    VALIDATE(t)
-    return t
-
-
-def send(txns):
-    p = Producer({"bootstrap.servers": BOOTSTRAP})
-    for t in txns:
-        p.produce("txns.raw", key=t["account_id"], value=json.dumps(t).encode())
-    assert p.flush(10) == 0
+    return retail_accounts(["r1", "r2", "r3", "r4", "benign", "late"])
 
 
 def test_one_alert_per_pattern_and_none_for_benign(accounts):

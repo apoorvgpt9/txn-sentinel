@@ -1,7 +1,7 @@
 # PROGRESS
 
 ## Status
-M0 DONE (commit f8158a6, CI run https://github.com/apoorvgpt9/txn-sentinel/actions/runs/46247037892, LOC 17) | M1 DONE (commit eef325c; CI green from run 46249852435 onward, LOC 410) | M2 DONE (commit 44c9cb5, CI run https://github.com/apoorvgpt9/txn-sentinel/actions/runs/46249852435) | M3 IN PROGRESS | M4 TODO | M5 TODO | M6 TODO
+M0 DONE (commit f8158a6, CI run https://github.com/apoorvgpt9/txn-sentinel/actions/runs/46247037892, LOC 17) | M1 DONE (commit eef325c; CI green from run 46249852435 onward, LOC 410) | M2 DONE (commit 44c9cb5, CI run https://github.com/apoorvgpt9/txn-sentinel/actions/runs/46249852435) | M3 DONE (commit a2b0860, CI run https://github.com/apoorvgpt9/txn-sentinel/actions/runs/46250400553, LOC 1090) | M4 IN PROGRESS | M5 TODO | M6 TODO
 
 ## Decisions
 - 2026-11-29 09:15 Docker daemon is not running in the cloud VM by default; started `dockerd` manually. `docker.redpanda.com`
@@ -26,6 +26,19 @@ M0 DONE (commit f8158a6, CI run https://github.com/apoorvgpt9/txn-sentinel/actio
   column.exclude.list drops full_name/phone, so raw PII never reaches Redpanda or the lake (ADR-006).
 - 2026-11-29 10:10 API authorisation is done by Postgres: API login is NOINHERIT and does SET ROLE per request; column
   grants + workflow trigger + CHECK enforce maker != checker (lead1 holds both roles to prove it).
+- 2026-11-29 10:20 Bronze layout: Redpanda Connect lands every topic verbatim (value + topic/partition/offset) as Parquet
+  under /lake/landing; the DAG's `land` step seals files idle for 10 s into /lake/raw by atomic rename, so dbt never
+  reads a half-written file and each run processes a well-defined file set. Staging dedupes redeliveries by Kafka
+  coordinates, never by business key, so the unique(txn_id) test still catches producer duplicates.
+- 2026-11-29 10:20 SCD2: dbt snapshots (snap_customers check-strategy, snap_kyc_tier timestamp-strategy) record what the
+  warehouse observed per run; dim_customer_risk_360 uses the complete core.kyc_history change log instead, because
+  snapshots cannot reconstruct changes that happened before the first batch run (ADR-004).
+- 2026-11-29 10:25 DQ gate = dbt build artifacts (run_results.json + source freshness) -> governance.dq_runs /
+  dq_incidents in Postgres; exit 99 marks the gate task skipped so publish never runs. Publish swaps marts into
+  marts_published in one DuckDB transaction and exports Parquet.
+- 2026-11-29 10:25 dbt-duckdb lives in its own venv inside the Airflow image (no dependency fights with Airflow).
+- 2026-11-29 10:30 Generator default seed is fixed (42) in compose; restarting the generator container replays the same
+  txn ids, which the DQ gate would (correctly) flag as duplicates. Use GEN_SEED to change it.
 
 ## Known issues
 - Poison messages on txns.raw (non-JSON) are skipped by Flink's json format (ignore-parse-errors) without a DLQ;

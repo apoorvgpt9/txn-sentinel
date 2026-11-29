@@ -58,8 +58,17 @@ def register_connector(name: str, path: Path, timeout_s: float = 120) -> None:
     raise TimeoutError(f"connector {name} not RUNNING after {timeout_s}s")
 
 
+def prepare_lake(root: Path = Path("/lake")) -> None:
+    """Directories on the shared lake volume (lander and Airflow both run as uid 50000)."""
+    if root.is_dir():
+        for d in (root, root / "landing", root / "raw", root / "warehouse", root / "published"):
+            d.mkdir(exist_ok=True)
+            d.chmod(0o777)
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    prepare_lake()
     create_topics()
     register_contract("txns.raw-value", CONTRACT_DIR / "txns.raw.schema.json")
     register_connector("core-banking", INFRA / "debezium" / "core-banking.json")

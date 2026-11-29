@@ -1,0 +1,17 @@
+version: 2
+
+# SCD2 as observed by the warehouse at each batch run (system time). Business-valid-time history for KYC
+# comes from core.kyc_history instead (see dim_customer_risk_360 and ADR-004).
+snapshots:
+  - name: snap_customers
+    relation: ref('stg_customers_current')
+    config:
+      unique_key: customer_id
+      strategy: check
+      check_cols: [kyc_tier, home_city, name_token, phone_token]
+  - name: snap_kyc_tier
+    relation: ref('stg_kyc_tier_current')
+    config:
+      unique_key: customer_id
+      strategy: timestamp
+      updated_at: updated_at

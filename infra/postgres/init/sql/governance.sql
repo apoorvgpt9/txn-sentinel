@@ -249,3 +249,27 @@ GRANT SELECT ON case_mgmt.v_cases, case_mgmt.cases, case_mgmt.alerts, case_mgmt.
 GRANT UPDATE (status, proposed_disposition, proposal_note, proposed_by) ON case_mgmt.cases TO investigator;
 GRANT UPDATE (status, approved_by) ON case_mgmt.cases TO approver;
 GRANT SELECT, INSERT ON case_mgmt.alerts TO alert_sink;
+
+-- ---------------------------------------------------------------- data-quality gate results (batch layer)
+CREATE ROLE batch_writer LOGIN PASSWORD :'app_pw';
+CREATE TABLE governance.dq_runs (
+    run_id        text PRIMARY KEY,
+    checked_at    timestamptz NOT NULL DEFAULT now(),
+    tests_total   int NOT NULL,
+    tests_failed  int NOT NULL,
+    models_failed int NOT NULL,
+    blocked       boolean NOT NULL,
+    published_at  timestamptz
+);
+CREATE TABLE governance.dq_incidents (
+    incident_id bigserial PRIMARY KEY,
+    run_id      text NOT NULL REFERENCES governance.dq_runs,
+    node        text NOT NULL,
+    status      text NOT NULL,
+    failures    bigint,
+    message     text,
+    created_at  timestamptz NOT NULL DEFAULT now()
+);
+GRANT USAGE ON SCHEMA governance TO batch_writer;
+GRANT SELECT, INSERT, UPDATE ON governance.dq_runs, governance.dq_incidents TO batch_writer;
+GRANT USAGE ON SEQUENCE governance.dq_incidents_incident_id_seq TO batch_writer;

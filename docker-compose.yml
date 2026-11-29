@@ -42,7 +42,7 @@ services:
       - --rpc-addr redpanda:33145
       - --advertise-rpc-addr redpanda:33145
     ports: ["19092:19092", "18081:18081", "19644:9644"]
-    mem_limit: 1536m
+    mem_limit: 1280m
     healthcheck:
       test: ["CMD-SHELL", "rpk cluster health | grep -E 'Healthy:.+true'"]
       interval: 5s
@@ -101,10 +101,12 @@ services:
       timeout: 5s
       retries: 40
 
-  bootstrap:  # one-shot: topics, data contracts, Debezium connector
+  bootstrap:  # one-shot: topics, data contracts, Debezium connector, lake directories
     <<: *app
     profiles: [core]
     command: ["python", "-m", "sentinel.bootstrap"]
+    volumes: ["lake:/lake"]
+    mem_limit: 256m
     depends_on:
       connect: {condition: service_healthy}
     restart: "no"
@@ -191,7 +193,48 @@ services:
       taskmanager: {condition: service_started}
       bootstrap: {condition: service_completed_successfully}
     restart: "no"
-    mem_limit: 768m
+    mem_limit: 512m
+
+  lander:  # Redpanda Connect: every topic -> Parquet landing zone (bronze) on the lake volume
+    image: redpandadata/connect:4.38.0
+    profiles: [batch]
+    user: "50000:0"  # same uid as Airflow, which seals (renames) finished files
+    command: ["run", "/config/lander.yaml"]
+    volumes: ["./infra/connect:/config:ro", "lake:/lake"]
+    depends_on:
+      bootstrap: {condition: service_completed_successfully}
+    mem_limit: 256m
+
+  airflow:  # standalone (scheduler + webserver + SQLite) in one container; dbt-duckdb in its own venv
+    image: txn-sentinel/airflow:dev
+    build:
+      context: .
+      dockerfile: docker/airflow.Dockerfile
+    profiles: [batch]
+    command: standalone
+    environment:
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/sentinel/airflow/dags
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+      PG_HOST: postgres:5432
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+      DBT_LOG_PATH: /tmp/dbt-logs
+      DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
+    volumes:
+      - ./dbt:/opt/sentinel/dbt:ro
+      - ./src:/opt/sentinel/src:ro
+      - ./airflow/dags:/opt/sentinel/airflow/dags:ro
+      - lake:/lake
+    ports: ["18080:8080"]
+    depends_on:
+      bootstrap: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs localhost:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    mem_limit: 1536m
 
 volumes:
   flink-data:
+  lake:

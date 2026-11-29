@@ -1,0 +1,20 @@
+version: 2
+
+sources:
+  - name: raw
+    description: >
+      Bronze landing zone written by Redpanda Connect: one Parquet dataset per Kafka topic with columns
+      (topic, partition, offset, kafka_key, kafka_ts_ms, value). value is the verbatim message (JSON).
+    meta:
+      external_location: "read_parquet('/lake/raw/{name}/*/*.parquet')"
+    loaded_at_field: "epoch_ms(kafka_ts_ms)"
+    tables:
+      - name: txns_raw
+        freshness: &live {warn_after: {count: 15, period: minute}, error_after: {count: 60, period: minute}}
+      - name: txns_enriched
+        freshness: *live
+      - name: alerts_v1
+      - name: cdc_customers
+      - name: cdc_accounts
+      - name: cdc_kyc_history
+      - name: cdc_cases
