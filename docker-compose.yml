@@ -156,7 +156,7 @@ services:
         jobmanager.rpc.address: jobmanager
         rest.address: jobmanager
         jobmanager.memory.process.size: 900m
-        taskmanager.memory.process.size: 1700m
+        taskmanager.memory.process.size: 1500m
         taskmanager.numberOfTaskSlots: 4
         parallelism.default: 1
         state.backend.type: rocksdb
@@ -181,7 +181,7 @@ services:
       FLINK_PROPERTIES: *flink-props
     depends_on:
       jobmanager: {condition: service_healthy}
-    mem_limit: 1800m
+    mem_limit: 1600m
 
   flink-sql:  # one-shot: submits the detection pipeline (one job, statement set) unless already running
     <<: *flink
@@ -216,6 +216,8 @@ services:
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
       AIRFLOW__CORE__DAGS_FOLDER: /opt/sentinel/airflow/dags
       AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+      AIRFLOW__WEBSERVER__WORKERS: "1"  # 4 gunicorn workers + a dbt run OOM-killed the webserver at 1.5 GB
+      AIRFLOW__SCHEDULER__PARSING_PROCESSES: "1"
       PG_HOST: postgres:5432
       APP_DB_PASSWORD: ${APP_DB_PASSWORD}
       DBT_LOG_PATH: /tmp/dbt-logs
@@ -233,7 +235,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 30
-    mem_limit: 1536m
+    mem_limit: 2048m
 
   prometheus:
     image: prom/prometheus:v2.54.1
