@@ -7,7 +7,8 @@
   "database.password": "${env:POSTGRES_PASSWORD}",
   "database.dbname": "bank",
   "topic.prefix": "cdc",
-  "table.include.list": "core.customers,core.accounts,core.kyc_history",
+  "table.include.list": "core.customers,core.accounts,core.kyc_history,case_mgmt.cases",
+  "column.exclude.list": "core.customers.full_name,core.customers.phone",
   "publication.name": "sentinel_cdc",
   "publication.autocreate.mode": "filtered",
   "slot.name": "sentinel_cdc",
@@ -18,6 +19,6 @@
   "topic.creation.default.partitions": "1",
   "transforms": "route",
   "transforms.route.type": "org.apache.kafka.connect.transforms.RegexRouter",
-  "transforms.route.regex": "cdc\\.core\\.(.*)",
+  "transforms.route.regex": "cdc\\.(?:core|case_mgmt)\\.(.*)",
   "transforms.route.replacement": "cdc.$1"
 }

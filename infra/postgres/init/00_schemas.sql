@@ -11,6 +11,8 @@ CREATE TABLE core.customers (
     customer_id text PRIMARY KEY,
     full_name   text NOT NULL,
     phone       text NOT NULL,
+    name_token  text,  -- HMAC tokens filled by trigger (02_governance); only tokens leave this DB via CDC
+    phone_token text,
     home_city   text NOT NULL REFERENCES core.ref_cities,
     kyc_tier    text NOT NULL CHECK (kyc_tier IN ('MIN', 'FULL', 'ENHANCED')),
     created_at  timestamptz NOT NULL,

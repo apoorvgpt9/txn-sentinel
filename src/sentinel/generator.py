@@ -50,10 +50,7 @@ class World:
 
 def load_world(dsn: str) -> World:
     with psycopg.connect(dsn) as conn:
-        cities = {
-            c: (float(la), float(lo))
-            for c, la, lo in conn.execute("select city, lat, lon from core.ref_cities")
-        }
+        cities = {c: (float(la), float(lo)) for c, la, lo in conn.execute("select city, lat, lon from core.ref_cities")}
         rows = conn.execute(
             """select a.account_id, a.account_type, c.home_city from core.accounts a
                join core.customers c using (customer_id) where a.status = 'ACTIVE' order by a.account_id"""
@@ -116,15 +113,10 @@ class Factory:
         home = acct.home_city
         if pattern == "velocity":  # 6-8 payments inside 4 minutes (R1 threshold: > 5 in 10 min)
             offs = sorted(r.uniform(0, 240) for _ in range(r.randint(6, 8)))
-            return [
-                (o, self.txn(acct, self.small_amount(acct), self.regular_payee(acct), home, pattern))
-                for o in offs
-            ]
+            return [(o, self.txn(acct, self.small_amount(acct), self.regular_payee(acct), home, pattern)) for o in offs]
         if pattern == "structuring":  # 3 payments just under the 50k reporting line within 5 minutes
             offs = sorted(r.uniform(0, 300) for _ in range(3))
-            return [
-                (o, self.txn(acct, r.uniform(45_000, 49_999), self.new_payee(), home, pattern)) for o in offs
-            ]
+            return [(o, self.txn(acct, r.uniform(45_000, 49_999), self.new_payee(), home, pattern)) for o in offs]
         if pattern == "geo_impossible":  # home city, then a city > 800 km away 1-10 minutes later
             here = self.world.cities[home]
             far = r.choice(sorted(c for c, p in self.world.cities.items() if km(here, p) > 800))
@@ -137,18 +129,13 @@ class Factory:
             ]
         # new_payee_large: 3 ordinary payments (unlabelled history), then a first payment to a new payee
         # at 8-20x the account's typical amount. Spread over 15 minutes so it never looks like velocity.
-        hist = [
-            (300.0 * k, self.txn(acct, self.small_amount(acct), self.regular_payee(acct), home))
-            for k in range(3)
-        ]
+        hist = [(300.0 * k, self.txn(acct, self.small_amount(acct), self.regular_payee(acct), home)) for k in range(3)]
         amounts = sorted(t["amount"] for _, t in hist)
         big = self.txn(acct, amounts[1] * r.uniform(8, 20), self.new_payee(), home, "new_payee_large")
         return [*hist, (900.0, big)]
 
 
-def plan(
-    seed: int, tps: float, world: World, fraud_rate: float, late_rate: float
-) -> Iterator[tuple[int, dict, int]]:
+def plan(seed: int, tps: float, world: World, fraud_rate: float, late_rate: float) -> Iterator[tuple[int, dict, int]]:
     """Deterministic schedule of (due_tick, txn, late_by_ms). One tick = 1/tps seconds."""
     rng = random.Random(seed)
     factory = Factory(rng, world)

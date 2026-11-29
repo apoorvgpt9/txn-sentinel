@@ -16,10 +16,7 @@ CITIES = {
     "Chennai": (13.0827, 80.2707),
 }
 WORLD = World(
-    [
-        Account(f"ACC-{i:07d}", "CURRENT" if i % 20 == 0 else "SAVINGS", sorted(CITIES)[i % 5], i)
-        for i in range(1, 201)
-    ],
+    [Account(f"ACC-{i:07d}", "CURRENT" if i % 20 == 0 else "SAVINGS", sorted(CITIES)[i % 5], i) for i in range(1, 201)],
     CITIES,
 )
 VALIDATE = make_validator(json.loads((CONTRACT_DIR / "txns.raw.schema.json").read_text()))

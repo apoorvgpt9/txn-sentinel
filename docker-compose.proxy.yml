@@ -9,6 +9,8 @@ x-proxy-build: &proxy-build
 services:
   bootstrap: {build: *proxy-build}
   generator: {build: *proxy-build}
+  alert-sink: {build: *proxy-build}
+  api: {build: *proxy-build}
 
 secrets:
   extra_ca:

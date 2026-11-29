@@ -21,9 +21,7 @@ def test_contract_is_registered_with_backward_compatibility():
 
 def test_n_generated_txns_arrive_on_txns_raw():
     n, seed = 300, 900_000 + uuid.uuid4().int % 1000  # fresh seed => txn ids not seen before
-    args = generator.parse_args(
-        ["--count", str(n), "--tps", "500", "--seed", str(seed), "--fraud-rate", "0.05"]
-    )
+    args = generator.parse_args(["--count", str(n), "--tps", "500", "--seed", str(seed), "--fraud-rate", "0.05"])
     assert asyncio.run(generator.run(args)) == n
     world = generator.load_world(args.pg_dsn)
     expected = {t["txn_id"] for _, t, _ in itertools.islice(generator.plan(seed, 500, world, 0.05, 0.001), n)}
