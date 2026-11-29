@@ -142,8 +142,8 @@ services:
       <<: *app-env
       GEN_TPS: ${GEN_TPS:-50}
       GEN_SEED: ${GEN_SEED:-42}
-    depends_on:
-      bootstrap: {condition: service_completed_successfully}
+    depends_on:  # start producing once detection runs, so latency metrics never include a start-up backlog
+      flink-sql: {condition: service_completed_successfully}
     mem_limit: 256m
 
   jobmanager:
@@ -234,6 +234,35 @@ services:
       timeout: 5s
       retries: 30
     mem_limit: 1536m
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    profiles: [obs]
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=2d"]
+    volumes: ["./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    ports: ["19090:9090"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- localhost:9090/-/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    mem_limit: 384m
+
+  grafana:
+    image: grafana/grafana:11.2.2
+    profiles: [obs]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/txn-sentinel.json
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["13000:3000"]
+    depends_on:
+      prometheus: {condition: service_healthy}
+    mem_limit: 256m
 
 volumes:
   flink-data:

@@ -1,0 +1,18 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: redpanda
+    metrics_path: /public_metrics
+    static_configs: [{targets: ["redpanda:9644"]}]
+  - job_name: flink
+    static_configs: [{targets: ["jobmanager:9249", "taskmanager:9249"]}]
+  - job_name: generator
+    static_configs: [{targets: ["generator:8000"]}]
+  - job_name: alert-sink
+    static_configs: [{targets: ["alert-sink:8001"]}]
+  - job_name: api
+    static_configs: [{targets: ["api:8000"]}]
+  - job_name: lander
+    static_configs: [{targets: ["lander:4195"]}]

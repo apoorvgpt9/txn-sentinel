@@ -1,7 +1,7 @@
 # PROGRESS
 
 ## Status
-M0 DONE (commit f8158a6, CI run https://github.com/apoorvgpt9/txn-sentinel/actions/runs/46247037892, LOC 17) | M1 DONE (commit eef325c; CI green from run 46249852435 onward, LOC 410) | M2 DONE (commit 44c9cb5, CI run https://github.com/apoorvgpt9/txn-sentinel/actions/runs/46249852435) | M3 DONE (commit a2b0860, CI run https://github.com/apoorvgpt9/txn-sentinel/actions/runs/46250400553, LOC 1090) | M4 IN PROGRESS | M5 TODO | M6 TODO
+M0 DONE (commit f8158a6, CI run https://github.com/apoorvgpt9/txn-sentinel/actions/runs/46247037892, LOC 17) | M1 DONE (commit eef325c; CI green from run 46249852435 onward, LOC 410) | M2 DONE (commit 44c9cb5, CI run https://github.com/apoorvgpt9/txn-sentinel/actions/runs/46249852435) | M3 DONE (commit a2b0860, CI run https://github.com/apoorvgpt9/txn-sentinel/actions/runs/46250400553, LOC 1090) | M4 DONE (commit d452758, CI run https://github.com/apoorvgpt9/txn-sentinel/actions/runs/46252122179, LOC 1455) | M5 IN PROGRESS | M6 TODO
 
 ## Decisions
 - 2026-11-29 09:15 Docker daemon is not running in the cloud VM by default; started `dockerd` manually. `docker.redpanda.com`
@@ -39,6 +39,12 @@ M0 DONE (commit f8158a6, CI run https://github.com/apoorvgpt9/txn-sentinel/actio
 - 2026-11-29 10:25 dbt-duckdb lives in its own venv inside the Airflow image (no dependency fights with Airflow).
 - 2026-11-29 10:30 Generator default seed is fixed (42) in compose; restarting the generator container replays the same
   txn ids, which the DQ gate would (correctly) flag as duplicates. Use GEN_SEED to change it.
+- 2026-11-29 10:35 Observability: latency = alert-sink histogram (commit time - last evidence event time), p95 via
+  histogram_quantile over 10 m. Late-event rate and consumer lag come straight from Redpanda's public metrics
+  (records_produced per topic; max_offset - committed_offset; v24.2 has no consumer_lag metric). DQ pass rate and
+  case ageing are Grafana Postgres panels (read-only grafana_ro login) instead of extra exporter code.
+  Measured locally: p50 5.6 s, p95 6.5 s at 50.1 TPS over 10 min (n=10 alerts).
+- 2026-11-29 10:35 Generator starts only after the Flink job is submitted, so latency never includes a start-up backlog.
 
 ## Known issues
 - Poison messages on txns.raw (non-JSON) are skipped by Flink's json format (ignore-parse-errors) without a DLQ;

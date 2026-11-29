@@ -5,6 +5,7 @@ import json
 import os
 import time
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import psycopg
@@ -24,7 +25,9 @@ def dsn(login):
 
 
 def make_alert(customer_id="CUST-000001"):
+    """A well-formed alert as the stream job would emit it (fresh timestamps keep latency metrics honest)."""
     txn = f"TXN-{uuid.uuid4().hex[:20]}"
+    now = datetime.now(UTC)
     return {
         "alert_id": uuid.uuid4().hex,
         "rule_id": "R1",
@@ -34,9 +37,9 @@ def make_alert(customer_id="CUST-000001"):
         "customer_id": customer_id,
         "kyc_tier": "FULL",
         "evidence_txn_ids": [txn],
-        "first_event_time": "2026-01-01T00:00:00Z",
-        "last_event_time": "2026-01-01T00:00:01Z",
-        "detected_at": "2026-01-01T00:00:06Z",
+        "first_event_time": (now - timedelta(seconds=6)).isoformat(),
+        "last_event_time": (now - timedelta(seconds=5)).isoformat(),
+        "detected_at": now.isoformat(),
         "details": "e2e",
     }
 

@@ -273,3 +273,8 @@ CREATE TABLE governance.dq_incidents (
 GRANT USAGE ON SCHEMA governance TO batch_writer;
 GRANT SELECT, INSERT, UPDATE ON governance.dq_runs, governance.dq_incidents TO batch_writer;
 GRANT USAGE ON SEQUENCE governance.dq_incidents_incident_id_seq TO batch_writer;
+
+-- Read-only login for Grafana panels (DQ pass rate, case ageing). Tokens only; no PII reachable.
+CREATE ROLE grafana_ro LOGIN PASSWORD :'app_pw';
+GRANT USAGE ON SCHEMA governance, case_mgmt TO grafana_ro;
+GRANT SELECT ON governance.dq_runs, case_mgmt.cases, case_mgmt.alerts TO grafana_ro;
