@@ -1,7 +1,7 @@
 # PROGRESS
 
 ## Status
-M0 DONE (commit f8158a6, CI run https://github.com/apoorvgpt9/txn-sentinel/actions/runs/46247037892, LOC 17) | M1 DONE (commit eef325c; CI green from run 46249852435 onward, LOC 410) | M2 DONE (commit 44c9cb5, CI run https://github.com/apoorvgpt9/txn-sentinel/actions/runs/46249852435) | M3 DONE (commit a2b0860, CI run https://github.com/apoorvgpt9/txn-sentinel/actions/runs/46250400553, LOC 1090) | M4 DONE (commit d452758, CI run https://github.com/apoorvgpt9/txn-sentinel/actions/runs/46252122179, LOC 1455) | M5 DONE (commit 76d5d0f, CI run https://github.com/apoorvgpt9/txn-sentinel/actions/runs/46252715330, LOC 1459) | M6 DONE (commit f9ee7c1, CI run https://github.com/apoorvgpt9/txn-sentinel/actions/runs/46255103872 incl. `make demo` job, LOC 1740) | S1 lineage IN PROGRESS | S2 schema evolution IN PROGRESS | S3 rules-as-data TODO
+M0 DONE (commit f8158a6, CI run https://github.com/apoorvgpt9/txn-sentinel/actions/runs/46247037892, LOC 17) | M1 DONE (commit eef325c; CI green from run 46249852435 onward, LOC 410) | M2 DONE (commit 44c9cb5, CI run https://github.com/apoorvgpt9/txn-sentinel/actions/runs/46249852435) | M3 DONE (commit a2b0860, CI run https://github.com/apoorvgpt9/txn-sentinel/actions/runs/46250400553, LOC 1090) | M4 DONE (commit d452758, CI run https://github.com/apoorvgpt9/txn-sentinel/actions/runs/46252122179, LOC 1455) | M5 DONE (commit 76d5d0f, CI run https://github.com/apoorvgpt9/txn-sentinel/actions/runs/46252715330, LOC 1459) | M6 DONE (commit f9ee7c1, CI run https://github.com/apoorvgpt9/txn-sentinel/actions/runs/46255103872 incl. `make demo` job, LOC 1740) | S1 lineage DONE | S2 schema evolution DONE | S3 rules-as-data + backtest DONE (CI: see final summary)
 
 ## Decisions
 - 2026-11-29 09:15 Docker daemon is not running in the cloud VM by default; started `dockerd` manually. `docker.redpanda.com`
@@ -56,6 +56,11 @@ M0 DONE (commit f8158a6, CI run https://github.com/apoorvgpt9/txn-sentinel/actio
 - 2026-11-29 11:10 Stretch S1: OpenLineage via dbt-ol (per-model dataset lineage) + Airflow provider -> Marquez 0.51.1
   in the batch profile, sharing the platform Postgres (own database). Stretch S2: `make schema-demo` + contract
   candidates; Redpanda 24.2 does enforce JSON Schema BACKWARD compatibility (verified: TYPE_CHANGED -> 409).
+- 2026-11-29 11:25 Stretch S3: rule parameters as immutable, audited rows in governance.rule_versions (v1 active =
+  what detection.sql deploys; v2 candidates). `make backtest` re-implements R1-R4 semantics in Python over bronze
+  Parquet (skip-past-last-row, strict WITHIN, R4 OVER windows) and reproduces 100% of the stream's alert ids for the
+  active versions; a drift test fails if detection.sql and the active versions disagree. Flink SQL is not generated
+  from the registry yet (promotion = edit + redeploy).
 
 ## Known issues
 - Poison messages on txns.raw (non-JSON) are skipped by Flink's json format (ignore-parse-errors) without a DLQ;

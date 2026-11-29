@@ -55,9 +55,10 @@ a PASS/FAIL summary (about 2-3 minutes after images are built; exit code 1 on an
 
 ```bash
 make up          # start everything (or: make up PROFILES=core,stream)
-make e2e         # 18 end-to-end tests against the running stack (brings it up if needed)
+make e2e         # 23 end-to-end tests against the running stack (brings it up if needed)
 make test lint   # unit tests and ruff, no Docker needed
 make schema-demo # contract evolution: compatible v2 accepted, breaking change refused by the registry
+make backtest    # replay the last day of bronze through every rule version, compare precision / recall
 make loc         # hand-written Python + SQL line count against the 5,000-line budget
 make down        # stop and delete all volumes
 ```
@@ -102,6 +103,11 @@ deliberately corrupted landed batch that the DQ gate blocks from publishing.
   [contracts/evolution](contracts/evolution): a v2 adding an optional `merchant_category` is compatible and registered;
   changing `amount` to a string is refused with HTTP 409. A v2 event then flows through the unchanged Flink job
   ([test_s2_schema_evolution.py](tests/e2e/test_s2_schema_evolution.py)).
+- **Rules as data + backtest.** Rule parameters are versioned rows in `governance.rule_versions` (immutable, one active
+  version per rule, audited). `make backtest` replays the last day of bronze Parquet through every version and prints
+  alerts, precision and recall per version; for the active versions it reproduces the stream's own alert ids
+  (a check that batch and streaming semantics agree). An e2e test fails if `detection.sql` drifts from the active
+  versions ([backtest.py](src/sentinel/backtest.py), [test_s3_rules_backtest.py](tests/e2e/test_s3_rules_backtest.py)).
 
 ## Measured on the build machine
 
@@ -111,7 +117,7 @@ All numbers come from a single local 4 vCPU / 16 GB VM with all profiles up; the
 |---|---|
 | Alert latency, last evidence event -> case row, `make demo` (every alert through Flink) | p50 5.5 s, p95 6.0 s at 50 TPS (small sample, ~10 alerts) |
 | `make demo` from empty state (images cached) | 9/9 PASS in 2 min 15 s |
-| `make e2e` | 18 tests in about 4 minutes |
+| `make e2e` | 23 tests in about 5 minutes |
 | Kill the Flink TaskManager | job restored from the latest checkpoint and RUNNING again ~20 s later; 2 re-emitted alerts absorbed by the idempotent sink |
 | Stop Redpanda for 30 s | generator, Flink job, alert sink and lander all recovered without intervention |
 | Hand-written Python + SQL | 1,740 non-blank lines (`make loc`; budget 5,000) |
@@ -127,8 +133,8 @@ All numbers come from a single local 4 vCPU / 16 GB VM with all profiles up; the
   (40 lines, compiled in the image build) sits outside the Python/SQL line budget.
 - **Business accounts are not monitored.** To keep 50 TPS realistic for 3,000 accounts, 95% of traffic comes from
   business CURRENT accounts and R1-R4 are retail-only scenarios ([ADR-009](docs/adr/ADR-009-synthetic-volume-model.md)).
-- **Precision only, no recall.** Fraud episodes are not given ids, so the precision mart cannot say how many injected
-  instances were missed.
+- **Recall only in the backtest.** Fraud episodes carry no ids; the backtest reconstructs them from labels and timing,
+  the precision mart does not report recall.
 - **Single-node everything.** No Flink JobManager HA; `make up` resubmits the job without a savepoint if the JobManager
   is lost, and a stateless restart can produce overlapping alerts with different ids. DuckDB is single-writer.
   Airflow standalone uses SQLite.

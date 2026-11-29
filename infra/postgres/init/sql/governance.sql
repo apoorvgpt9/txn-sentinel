@@ -278,3 +278,47 @@ GRANT USAGE ON SEQUENCE governance.dq_incidents_incident_id_seq TO batch_writer;
 CREATE ROLE grafana_ro LOGIN PASSWORD :'app_pw';
 GRANT USAGE ON SCHEMA governance, case_mgmt TO grafana_ro;
 GRANT SELECT ON governance.dq_runs, case_mgmt.cases, case_mgmt.alerts TO grafana_ro;
+
+-- ---------------------------------------------------------------- rule registry (rules as data, versioned)
+-- Parameters of a version are immutable once written; only its status moves (candidate -> active -> retired), at most
+-- one version per rule is active, and every change is audited. The active versions are what detection.sql deploys;
+-- the backtest replays bronze Parquet through any set of versions to compare them before promotion.
+CREATE TABLE governance.rule_versions (
+    rule_id      text NOT NULL,
+    rule_version text NOT NULL,
+    status       text NOT NULL CHECK (status IN ('candidate', 'active', 'retired')),
+    params       jsonb NOT NULL,
+    description  text NOT NULL,
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (rule_id, rule_version)
+);
+CREATE UNIQUE INDEX one_active_version ON governance.rule_versions (rule_id) WHERE status = 'active';
+
+CREATE FUNCTION governance.rule_versions_guard() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = governance, public AS $$
+BEGIN
+    IF TG_OP = 'UPDATE' AND (NEW.params IS DISTINCT FROM OLD.params OR NEW.rule_id <> OLD.rule_id
+                             OR NEW.rule_version <> OLD.rule_version) THEN
+        RAISE EXCEPTION 'rule versions are immutable; create a new version' USING ERRCODE = 'check_violation';
+    END IF;
+    PERFORM case_mgmt.audit(session_user, 'rule_version_' || lower(TG_OP), 'rule:' || NEW.rule_id || ':' || NEW.rule_version,
+                            jsonb_build_object('status', NEW.status, 'params', NEW.params));
+    RETURN NEW;
+END $$;
+CREATE TRIGGER rule_versions_guard BEFORE INSERT OR UPDATE ON governance.rule_versions
+    FOR EACH ROW EXECUTE FUNCTION governance.rule_versions_guard();
+
+INSERT INTO governance.rule_versions (rule_id, rule_version, status, params, description) VALUES
+    ('R1', 'v1', 'active', '{"min_txns": 6, "window_s": 600}', 'velocity: > 5 txns in 10 min'),
+    ('R1', 'v2', 'candidate', '{"min_txns": 8, "window_s": 600}', 'velocity: > 7 txns in 10 min'),
+    ('R2', 'v1', 'active', '{"band_low": 45000, "band_high": 49999.99, "min_txns": 3, "window_s": 86400}',
+     'structuring: >= 3 txns of 45,000-49,999 in 24 h'),
+    ('R2', 'v2', 'candidate', '{"band_low": 40000, "band_high": 49999.99, "min_txns": 3, "window_s": 86400}',
+     'structuring: >= 3 txns of 40,000-49,999 in 24 h'),
+    ('R3', 'v1', 'active', '{"min_km": 500, "window_s": 3600}', 'geo-impossible: > 500 km within 60 min'),
+    ('R3', 'v2', 'candidate', '{"min_km": 1000, "window_s": 3600}', 'geo-impossible: > 1,000 km within 60 min'),
+    ('R4', 'v1', 'active', '{"multiple": 5, "lookback_s": 2592000, "min_prior": 3}',
+     'first payment to a new payee > 5x the 30-day median'),
+    ('R4', 'v2', 'candidate', '{"multiple": 10, "lookback_s": 2592000, "min_prior": 3}',
+     'first payment to a new payee > 10x the 30-day median');
+GRANT SELECT ON governance.rule_versions TO batch_writer, analyst, investigator, approver;

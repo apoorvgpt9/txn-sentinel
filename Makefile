@@ -8,7 +8,7 @@ ifdef HTTPS_PROXY
 export COMPOSE_FILE := docker-compose.yml:docker-compose.proxy.yml
 endif
 
-.PHONY: help up down test lint fmt e2e demo schema-demo loc
+.PHONY: help up down test lint fmt e2e demo schema-demo backtest loc
 
 help:
 	@grep -E '^[a-z]+:.*## ' $(MAKEFILE_LIST) | sed 's/:.*## /\t/'
@@ -44,6 +44,9 @@ demo: .env ## end-to-end scenario from an empty state with a pass/fail summary
 
 schema-demo: ## contract evolution: backward-compatible v2 accepted, breaking change rejected by the registry
 	set -a; source .env; set +a; uv run python -m sentinel.contract
+
+backtest: ## replay the last day of bronze Parquet through every rule version (runs inside the Airflow container)
+	docker exec txn-sentinel-airflow-1 /opt/dbt-venv/bin/python -m sentinel.backtest
 
 loc: ## hand-written Python + SQL line count (SPEC C4 budget: 5000)
 	@scripts/loc.sh

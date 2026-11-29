@@ -39,12 +39,15 @@ large first payment to a new payee.
 ## Consequences
 - Each alert explains itself. Each disposition is proposed by one person, approved by another, and recorded in the
   hash-chained audit log (ADR-007).
-- Rules are SQL literals, not data. Changing a threshold means editing `detection.sql`, bumping `rule_version` by hand,
-  and redeploying, and a changed plan generally cannot restore old Flink state. "Rules as data, with backtests" is a
-  SPEC stretch item that is not built.
+- Rule parameters are versioned data in `governance.rule_versions` (immutable params, one active version per rule,
+  every change audited), and [backtest.py](../../src/sentinel/backtest.py) replays a day of bronze Parquet through
+  every version, reporting alerts, precision and recall per version and reproducing the stream's alert ids for the
+  active ones. The streaming SQL is still hand-written: promoting a version means editing `detection.sql` and
+  redeploying (a changed plan generally cannot restore old Flink state), and an e2e test fails if the deployed SQL
+  drifts from the active versions ([test_s3_rules_backtest.py](../../tests/e2e/test_s3_rules_backtest.py)).
 - Precision against injected labels is only as good as the generator's typologies (ADR-009). It proves the pipeline,
   not real-world efficacy.
-- Recall is not measured: no mart counts injected episodes that raised no alert.
+- Recall is measured only by the backtest (episodes reconstructed from labels); the precision mart has no recall.
 - Novel typologies are missed by construction.
 
 ## What changes at 100x scale
