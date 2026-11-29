@@ -11,7 +11,7 @@ from .conftest import consume, retail_accounts, send, txn
 
 @pytest.fixture(scope="module")
 def accounts():
-    return retail_accounts(["r1", "r2", "r3", "r4", "benign", "late"])
+    return retail_accounts(["r1", "r2", "r3", "r4", "benign", "late"])[1]
 
 
 def test_one_alert_per_pattern_and_none_for_benign(accounts):

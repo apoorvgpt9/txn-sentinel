@@ -37,7 +37,9 @@ fmt:
 e2e: up ## end-to-end tests against the compose stack (brings it up if needed)
 	set -a; source .env; set +a; uv run pytest tests/e2e -v
 
-demo: up ## end-to-end scenario from an empty state with a pass/fail summary
+demo: .env ## end-to-end scenario from an empty state with a pass/fail summary
+	$(MAKE) down
+	$(MAKE) up
 	set -a; source .env; set +a; uv run python -m sentinel.demo
 
 loc: ## hand-written Python + SQL line count (SPEC C4 budget: 5000)

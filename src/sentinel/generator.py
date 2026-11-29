@@ -187,7 +187,7 @@ async def run(args: argparse.Namespace) -> int:
             raise RuntimeError(f"delivery failed: {failures[0]}")
     if producer.flush(30) or failures:
         raise RuntimeError(f"delivery failed or timed out: {failures[:1]}")
-    log.info("produced %d txns", sent)
+    log.info("produced %d txns (seed %d)", sent, args.seed)
     return sent
 
 
@@ -198,7 +198,11 @@ def _dumps(obj: dict) -> bytes:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--tps", type=float, default=float(os.environ.get("GEN_TPS", 50)))
-    p.add_argument("--seed", type=int, default=int(os.environ.get("GEN_SEED", 42)))
+    # No seed => a fresh one per start, so a restarted generator never replays txn ids that are already in the lake
+    # (the DQ gate would rightly block on duplicate business keys). Pass --seed / GEN_SEED for a reproducible run.
+    p.add_argument(
+        "--seed", type=int, default=int(os.environ.get("GEN_SEED") or random.SystemRandom().randrange(2**31))
+    )
     p.add_argument("--count", type=int, default=0, help="stop after N txns (0 = run forever)")
     p.add_argument(
         "--fraud-rate",
@@ -225,6 +229,7 @@ def main() -> None:
     args = parse_args()
     if args.metrics_port:
         start_http_server(args.metrics_port)
+    log.info("starting at %.0f TPS with seed %d", args.tps, args.seed)
     asyncio.run(run(args))
 
 

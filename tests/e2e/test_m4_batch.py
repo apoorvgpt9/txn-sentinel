@@ -44,7 +44,7 @@ def run_dag():
 @pytest.fixture(scope="module")
 def labelled_alerts():
     """One injected (labelled) instance per rule, flowing generator-contract -> Flink -> alerts -> cases."""
-    a, now = retail_accounts(["r1", "r2", "r3", "r4"]), int(time.time() * 1000)
+    a, now = retail_accounts(["r1", "r2", "r3", "r4"])[1], int(time.time() * 1000)
     send(
         [txn(a["r1"], 300 + i, 1, ts=now + i * 100, fraud="velocity") for i in range(6)]
         + [txn(a["r2"], 46_000 + i, 10 + i, ts=now + i * 100, fraud="structuring") for i in range(3)]

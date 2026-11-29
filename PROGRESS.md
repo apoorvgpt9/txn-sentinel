@@ -37,8 +37,9 @@ M0 DONE (commit f8158a6, CI run https://github.com/apoorvgpt9/txn-sentinel/actio
   dq_incidents in Postgres; exit 99 marks the gate task skipped so publish never runs. Publish swaps marts into
   marts_published in one DuckDB transaction and exports Parquet.
 - 2026-11-29 10:25 dbt-duckdb lives in its own venv inside the Airflow image (no dependency fights with Airflow).
-- 2026-11-29 10:30 Generator default seed is fixed (42) in compose; restarting the generator container replays the same
-  txn ids, which the DQ gate would (correctly) flag as duplicates. Use GEN_SEED to change it.
+- 2026-11-29 10:45 Bug found by running `make e2e` after `make demo`: an image rebuild restarted the generator with the
+  fixed compose seed (42), replaying 4,040 identical txn ids; the DQ gate correctly blocked publish. Fix: no seed =>
+  fresh random seed per start (logged); `--seed`/GEN_SEED still gives a fully deterministic sequence.
 - 2026-11-29 10:35 Observability: latency = alert-sink histogram (commit time - last evidence event time), p95 via
   histogram_quantile over 10 m. Late-event rate and consumer lag come straight from Redpanda's public metrics
   (records_produced per topic; max_offset - committed_offset; v24.2 has no consumer_lag metric). DQ pass rate and

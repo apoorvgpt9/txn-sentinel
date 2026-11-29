@@ -141,7 +141,7 @@ services:
     environment:
       <<: *app-env
       GEN_TPS: ${GEN_TPS:-50}
-      GEN_SEED: ${GEN_SEED:-42}
+      GEN_SEED: ${GEN_SEED:-}  # empty => fresh seed per start
     depends_on:  # start producing once detection runs, so latency metrics never include a start-up backlog
       flink-sql: {condition: service_completed_successfully}
     mem_limit: 256m
