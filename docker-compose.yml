@@ -2,6 +2,27 @@
 # Every service has a mem_limit; the sum across all profiles must stay <= 10 GB (SPEC C1).
 name: txn-sentinel
 
+x-app: &app
+  image: txn-sentinel/app:dev
+  build:
+    context: .
+    dockerfile: docker/app.Dockerfile
+    network: host  # lets the build reach an HTTPS proxy on the host, if one is configured
+    args:
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+    secrets: [extra_ca]
+  environment: &app-env
+    KAFKA_BOOTSTRAP: redpanda:9092
+    SCHEMA_REGISTRY_URL: http://redpanda:8081
+    CONNECT_URL: http://connect:8083
+    PG_HOST: postgres:5432
+    POSTGRES_USER: ${POSTGRES_USER}
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+
+secrets:
+  extra_ca:
+    file: ${SSL_CERT_FILE:-/dev/null}
+
 services:
   redpanda:
     image: redpandadata/redpanda:v24.2.7
@@ -43,3 +64,55 @@ services:
       interval: 3s
       timeout: 3s
       retries: 40
+
+  connect:  # Kafka Connect + Debezium Postgres source (CDC of core banking)
+    image: quay.io/debezium/connect:2.7.3.Final
+    profiles: [core]
+    depends_on:
+      redpanda: {condition: service_healthy}
+      postgres: {condition: service_healthy}
+    environment:
+      BOOTSTRAP_SERVERS: redpanda:9092
+      GROUP_ID: sentinel-connect
+      CONFIG_STORAGE_TOPIC: _connect_configs
+      OFFSET_STORAGE_TOPIC: _connect_offsets
+      STATUS_STORAGE_TOPIC: _connect_status
+      CONNECT_CONFIG_STORAGE_REPLICATION_FACTOR: "1"
+      CONNECT_OFFSET_STORAGE_REPLICATION_FACTOR: "1"
+      CONNECT_STATUS_STORAGE_REPLICATION_FACTOR: "1"
+      KEY_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      VALUE_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      CONNECT_KEY_CONVERTER_SCHEMAS_ENABLE: "false"
+      CONNECT_VALUE_CONVERTER_SCHEMAS_ENABLE: "false"
+      CONNECT_CONFIG_PROVIDERS: env
+      CONNECT_CONFIG_PROVIDERS_ENV_CLASS: org.apache.kafka.common.config.provider.EnvVarConfigProvider
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      HEAP_OPTS: -Xms256m -Xmx512m
+    ports: ["18083:8083"]
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs localhost:8083/connectors"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+
+  bootstrap:  # one-shot: topics, data contracts, Debezium connector
+    <<: *app
+    profiles: [core]
+    command: ["python", "-m", "sentinel.bootstrap"]
+    depends_on:
+      connect: {condition: service_healthy}
+    restart: "no"
+
+  generator:
+    <<: *app
+    profiles: [stream]
+    command: ["python", "-m", "sentinel.generator", "--metrics-port", "8000"]
+    environment:
+      <<: *app-env
+      GEN_TPS: ${GEN_TPS:-50}
+      GEN_SEED: ${GEN_SEED:-42}
+    depends_on:
+      bootstrap: {condition: service_completed_successfully}
+    mem_limit: 256m

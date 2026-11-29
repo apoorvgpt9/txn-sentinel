@@ -15,6 +15,7 @@ help:
 
 up: .env ## start the platform (all profiles unless PROFILES is set)
 	$(COMPOSE) up -d --build --wait --wait-timeout 600
+	$(COMPOSE) wait bootstrap
 
 down: ## stop everything and delete volumes
 	$(ALL_PROFILES) down -v --remove-orphans
