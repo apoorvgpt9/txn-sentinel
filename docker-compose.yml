@@ -7,10 +7,6 @@ x-app: &app
   build:
     context: .
     dockerfile: docker/app.Dockerfile
-    network: host  # lets the build reach an HTTPS proxy on the host, if one is configured
-    args:
-      HTTPS_PROXY: ${HTTPS_PROXY:-}
-    secrets: [extra_ca]
   environment: &app-env
     KAFKA_BOOTSTRAP: redpanda:9092
     SCHEMA_REGISTRY_URL: http://redpanda:8081
@@ -27,10 +23,6 @@ x-flink: &flink
   volumes:
     - flink-data:/flink-data
     - ./infra/flink:/opt/sentinel:ro
-
-secrets:
-  extra_ca:
-    file: ${SSL_CERT_FILE:-/dev/null}
 
 services:
   redpanda:

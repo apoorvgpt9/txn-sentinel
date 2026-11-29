@@ -4,6 +4,9 @@ SHELL := /bin/bash
 PROFILES ?= core,stream,batch,obs
 COMPOSE := COMPOSE_PROFILES=$(PROFILES) docker compose
 ALL_PROFILES := COMPOSE_PROFILES=core,stream,batch,obs docker compose
+ifdef HTTPS_PROXY
+export COMPOSE_FILE := docker-compose.yml:docker-compose.proxy.yml
+endif
 
 .PHONY: help up down test lint fmt e2e demo loc
 

@@ -1,0 +1,15 @@
+# Build-time override, used by the Makefile only when HTTPS_PROXY is set: lets image builds go through a
+# TLS-inspecting HTTPS proxy (corporate network, sandboxed agent VM). CI does not need it.
+x-proxy-build: &proxy-build
+  network: host
+  args:
+    HTTPS_PROXY: ${HTTPS_PROXY}
+  secrets: [extra_ca]
+
+services:
+  bootstrap: {build: *proxy-build}
+  generator: {build: *proxy-build}
+
+secrets:
+  extra_ca:
+    file: ${SSL_CERT_FILE:-/dev/null}
