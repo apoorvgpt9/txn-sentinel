@@ -100,17 +100,27 @@ def step_detection() -> str:
 
 
 def step_kyc_as_of_event_time() -> str:
-    cust = STATE["cust"]
+    cust, acct = STATE["cust"], STATE["accounts"]["benign"]
     with psycopg.connect(settings.pg_dsn(), autocommit=True) as conn:
-        conn.execute("update core.customers set kyc_tier = 'FULL' where customer_id = %s", (cust,))
-    assert consume("cdc.customers", lambda v: v["op"] == "u" and v["after"]["customer_id"] == cust, timeout=30)
-    time.sleep(1)
-    acct = STATE["accounts"]["r1"]
+        changed = conn.execute(
+            "update core.customers set kyc_tier = 'FULL' where customer_id = %s returning updated_at", (cust,)
+        ).fetchone()[0]
+    t = int(changed.timestamp() * 1000)
+    # Both arrive after the upgrade; one happened 1 s before it. A processing-time join would tag both FULL.
+    before, after = txn(acct, 500, 4, ts=t - 1000), txn(acct, 500, 4, ts=t + 2000)
+    send([before, after])
+    ids = {before["txn_id"]: "before", after["txn_id"]: "after"}
+    got = {ids[v["txn_id"]]: v["kyc_tier"] for v in consume("txns.enriched", lambda v: v["txn_id"] in ids, n=2)}
+    assert got == {"before": "MIN", "after": "FULL"}, got
+    # Severity follows the tier the customer had when the behaviour happened.
     now = int(time.time() * 1000)
-    send([txn(acct, 300 + i, 1, ts=now + i * 100, fraud="velocity") for i in range(6)])
-    rows = [r for r in alerts_for([acct], 2) if r[1] == "R1"]
+    send([txn(STATE["accounts"]["r1"], 300 + i, 1, ts=now + i * 100, fraud="velocity") for i in range(6)])
+    rows = [r for r in alerts_for([STATE["accounts"]["r1"]], 2) if r[1] == "R1"]
     assert [(r[3], r[2]) for r in rows] == [("MIN", "HIGH"), ("FULL", "MEDIUM")], rows
-    return "KYC upgraded MIN->FULL mid-stream: earlier R1 alert kept MIN/HIGH, new one is FULL/MEDIUM"
+    return (
+        "KYC MIN->FULL: txn timed 1 s before the change but arriving after it joined MIN, the next one FULL; "
+        "R1 severity HIGH before, MEDIUM after"
+    )
 
 
 def step_late_event() -> str:
@@ -184,7 +194,7 @@ def step_latency() -> str:
 STEPS: list[tuple[str, Callable[[], str]]] = [
     ("platform up, generator streaming", step_platform),
     ("one alert per pattern, none for benign", step_detection),
-    ("KYC tier joined as of event time", step_kyc_as_of_event_time),
+    ("KYC tier joined as of event time, not arrival time", step_kyc_as_of_event_time),
     ("late event routed, not dropped", step_late_event),
     ("maker-checker enforced", step_maker_checker),
     ("PII tokenised, detokenise is role-gated", step_pii),

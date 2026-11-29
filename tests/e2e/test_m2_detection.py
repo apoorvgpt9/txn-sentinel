@@ -4,9 +4,10 @@ a late event lands in txns.late. Needs the stream profile (Flink job + generator
 import hashlib
 import time
 
+import psycopg
 import pytest
 
-from .conftest import consume, retail_accounts, send, txn
+from .conftest import PG_DSN, consume, retail_accounts, send, txn
 
 
 @pytest.fixture(scope="module")
@@ -69,3 +70,20 @@ def test_late_event_lands_in_txns_late(accounts):
     got = consume("txns.late", lambda v: v["txn_id"] == late["txn_id"], timeout=60)
     assert got and got[0]["late_by_s"] >= 120
     assert not consume("txns.enriched", lambda v: v["txn_id"] == late["txn_id"], timeout=5)
+
+
+def test_kyc_tier_is_joined_as_of_event_time_not_arrival_time():
+    """Upgrade a customer's KYC tier, then send two txns AFTER the change: one whose event time is before the change
+    and one after. An event-time temporal join tags them MIN and FULL; a processing-time join would tag both FULL."""
+    cust, accts = retail_accounts(["kyc"], kyc_tier="MIN")
+    with psycopg.connect(PG_DSN, autocommit=True) as conn:
+        changed = conn.execute(
+            "update core.customers set kyc_tier = 'FULL' where customer_id = %s returning updated_at", (cust,)
+        ).fetchone()[0]
+    t_change = int(changed.timestamp() * 1000)
+    before = txn(accts["kyc"], 500, 1, ts=t_change - 1000)  # happened before the upgrade, arrives after it
+    after = txn(accts["kyc"], 500, 1, ts=t_change + 2000)
+    send([before, after])
+    ids = {before["txn_id"], after["txn_id"]}
+    got = {v["txn_id"]: v["kyc_tier"] for v in consume("txns.enriched", lambda v: v["txn_id"] in ids, n=2, timeout=60)}
+    assert got == {before["txn_id"]: "MIN", after["txn_id"]: "FULL"}

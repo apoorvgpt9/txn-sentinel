@@ -55,7 +55,7 @@ a PASS/FAIL summary (about 2-3 minutes after images are built; exit code 1 on an
 
 ```bash
 make up          # start everything (or: make up PROFILES=core,stream)
-make e2e         # 23 end-to-end tests against the running stack (brings it up if needed)
+make e2e         # 24 end-to-end tests against the running stack (brings it up if needed)
 make test lint   # unit tests and ruff, no Docker needed
 make schema-demo # contract evolution: compatible v2 accepted, breaking change refused by the registry
 make backtest    # replay the last day of bronze through every rule version, compare precision / recall
@@ -80,8 +80,9 @@ unit test keeps it under 10 GB.
 
 1. The platform is up and the generator streams at the default 50 TPS.
 2. One hand-crafted instance of each pattern produces exactly one alert each; a benign sequence produces none.
-3. The KYC tier is joined **as of event time**: the customer is upgraded MIN -> FULL mid-stream; the earlier alert keeps
-   MIN/HIGH severity and a new one gets FULL/MEDIUM.
+3. The KYC tier is joined **as of event time, not arrival time**: the customer is upgraded MIN -> FULL; a transaction
+   that happened 1 s before the upgrade but arrives after it is enriched as MIN, the next one as FULL (a
+   processing-time join would say FULL for both), and alert severity follows (HIGH before, MEDIUM after).
 4. An event three minutes behind event time is routed to `txns.late`, not dropped.
 5. Maker-checker: `lead1` proposes a disposition, `lead1` cannot approve it (HTTP 409 from a DB trigger), `approver1` can.
 6. PII: the analyst gets 403 on detokenisation, the investigator gets the name, and the call is audited.
@@ -117,7 +118,7 @@ All numbers come from a single local 4 vCPU / 16 GB VM with all profiles up; the
 |---|---|
 | Alert latency, last evidence event -> case row, `make demo` (every alert through Flink) | p50 5.5 s, p95 6.0 s at 50 TPS (small sample, ~10 alerts) |
 | `make demo` from empty state (images cached) | 9/9 PASS in 2 min 15 s |
-| `make e2e` | 23 tests in about 5 minutes |
+| `make e2e` | 24 tests in about 4-5 minutes |
 | Kill the Flink TaskManager | job restored from the latest checkpoint and RUNNING again ~20 s later; 2 re-emitted alerts absorbed by the idempotent sink |
 | Stop Redpanda for 30 s | generator, Flink job, alert sink and lander all recovered without intervention |
 | Hand-written Python + SQL | 1,740 non-blank lines (`make loc`; budget 5,000) |
