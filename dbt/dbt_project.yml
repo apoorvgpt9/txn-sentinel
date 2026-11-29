@@ -1,0 +1,21 @@
+name: sentinel
+version: "1.0"
+config-version: 2
+profile: sentinel
+model-paths: ["models"]
+snapshot-paths: ["snapshots"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+
+models:
+  sentinel:
+    staging:
+      +schema: staging
+      +materialized: table
+    marts:
+      +schema: marts
+      +materialized: table
+
+snapshots:
+  sentinel:
+    +target_schema: snapshots

@@ -1,0 +1,314 @@
+# txn-sentinel local platform. Profiles: core (broker + core banking DB), stream, batch, obs.
+# Every service has a mem_limit; the sum across all profiles must stay <= 10 GB (SPEC C1).
+name: txn-sentinel
+
+x-app: &app
+  image: txn-sentinel/app:dev
+  build:
+    context: .
+    dockerfile: docker/app.Dockerfile
+  environment: &app-env
+    KAFKA_BOOTSTRAP: redpanda:9092
+    SCHEMA_REGISTRY_URL: http://redpanda:8081
+    CONNECT_URL: http://connect:8083
+    PG_HOST: postgres:5432
+    POSTGRES_USER: ${POSTGRES_USER}
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+
+x-flink: &flink
+  image: txn-sentinel/flink:dev
+  build:
+    context: .
+    dockerfile: docker/flink.Dockerfile
+  volumes:
+    - flink-data:/flink-data
+    - ./infra/flink:/opt/sentinel:ro
+
+services:
+  redpanda:
+    image: redpandadata/redpanda:v24.2.7
+    profiles: [core]
+    command:
+      - redpanda start
+      - --mode dev-container
+      - --smp 1
+      - --memory 768M
+      - --reserve-memory 0M
+      - --overprovisioned
+      - --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr internal://redpanda:9092,external://localhost:19092
+      - --schema-registry-addr internal://0.0.0.0:8081,external://0.0.0.0:18081
+      - --rpc-addr redpanda:33145
+      - --advertise-rpc-addr redpanda:33145
+    ports: ["19092:19092", "18081:18081", "19644:9644"]
+    mem_limit: 1024m
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -E 'Healthy:.+true'"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  postgres:
+    image: postgres:16.4
+    profiles: [core]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: bank
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+      PII_HMAC_KEY: ${PII_HMAC_KEY}
+    command: ["postgres", "-c", "wal_level=logical", "-c", "max_replication_slots=4", "-c", "max_wal_senders=4"]
+    ports: ["15432:5432"]
+    volumes:
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER} -d bank"]  # TCP: up only after init
+      interval: 3s
+      timeout: 3s
+      retries: 40
+
+  connect:  # Kafka Connect + Debezium Postgres source (CDC of core banking)
+    image: quay.io/debezium/connect:2.7.3.Final
+    profiles: [core]
+    depends_on:
+      redpanda: {condition: service_healthy}
+      postgres: {condition: service_healthy}
+    environment:
+      BOOTSTRAP_SERVERS: redpanda:9092
+      GROUP_ID: sentinel-connect
+      CONFIG_STORAGE_TOPIC: _connect_configs
+      OFFSET_STORAGE_TOPIC: _connect_offsets
+      STATUS_STORAGE_TOPIC: _connect_status
+      CONNECT_CONFIG_STORAGE_REPLICATION_FACTOR: "1"
+      CONNECT_OFFSET_STORAGE_REPLICATION_FACTOR: "1"
+      CONNECT_STATUS_STORAGE_REPLICATION_FACTOR: "1"
+      KEY_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      VALUE_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      CONNECT_KEY_CONVERTER_SCHEMAS_ENABLE: "false"
+      CONNECT_VALUE_CONVERTER_SCHEMAS_ENABLE: "false"
+      CONNECT_CONFIG_PROVIDERS: env
+      CONNECT_CONFIG_PROVIDERS_ENV_CLASS: org.apache.kafka.common.config.provider.EnvVarConfigProvider
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      HEAP_OPTS: -Xms256m -Xmx512m
+    ports: ["18083:8083"]
+    restart: unless-stopped
+    mem_limit: 768m
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs localhost:8083/connectors"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+
+  bootstrap:  # one-shot: topics, data contracts, Debezium connector, lake directories
+    <<: *app
+    profiles: [core]
+    command: ["python", "-m", "sentinel.bootstrap"]
+    volumes: ["lake:/lake"]
+    mem_limit: 256m
+    depends_on:
+      connect: {condition: service_healthy}
+    restart: "no"
+
+  alert-sink:  # alerts.v1 -> case_mgmt.alerts (idempotent), exports alert latency metrics
+    <<: *app
+    profiles: [core]
+    command: ["python", "-m", "sentinel.alert_sink"]
+    depends_on:
+      bootstrap: {condition: service_completed_successfully}
+    restart: unless-stopped
+    mem_limit: 256m
+
+  api:  # case management API + one server-rendered page
+    <<: *app
+    profiles: [core]
+    command: ["uvicorn", "sentinel.api:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports: ["18000:8000"]
+    depends_on:
+      postgres: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+    mem_limit: 256m
+
+  generator:
+    <<: *app
+    profiles: [stream]
+    command: ["python", "-m", "sentinel.generator", "--metrics-port", "8000"]
+    environment:
+      <<: *app-env
+      GEN_TPS: ${GEN_TPS:-50}
+      GEN_SEED: ${GEN_SEED:-}  # empty => fresh seed per start
+    depends_on:  # start producing once detection runs, so latency metrics never include a start-up backlog
+      flink-sql: {condition: service_completed_successfully}
+    restart: unless-stopped
+    mem_limit: 256m
+
+  jobmanager:
+    <<: *flink
+    profiles: [stream]
+    command: jobmanager
+    ports: ["18082:8081"]
+    environment:
+      FLINK_PROPERTIES: &flink-props |
+        jobmanager.rpc.address: jobmanager
+        rest.address: jobmanager
+        jobmanager.memory.process.size: 900m
+        taskmanager.memory.process.size: 1300m
+        taskmanager.numberOfTaskSlots: 4
+        parallelism.default: 1
+        state.backend.type: rocksdb
+        state.backend.incremental: true
+        execution.checkpointing.interval: 10s
+        state.checkpoints.dir: file:///flink-data/checkpoints
+        state.savepoints.dir: file:///flink-data/savepoints
+        metrics.reporter.prom.factory.class: org.apache.flink.metrics.prometheus.PrometheusReporterFactory
+        metrics.reporter.prom.port: 9249
+    restart: unless-stopped
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs localhost:8081/overview"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  taskmanager:
+    <<: *flink
+    profiles: [stream]
+    command: taskmanager
+    environment:
+      FLINK_PROPERTIES: *flink-props
+    depends_on:
+      jobmanager: {condition: service_healthy}
+    restart: unless-stopped
+    mem_limit: 1400m
+
+  flink-sql:  # one-shot: submits the detection pipeline (one job, statement set) unless already running
+    <<: *flink
+    profiles: [stream]
+    command: ["bash", "/opt/sentinel/submit.sh"]
+    environment:
+      FLINK_PROPERTIES: *flink-props
+    depends_on:
+      taskmanager: {condition: service_started}
+      bootstrap: {condition: service_completed_successfully}
+    restart: "no"
+    mem_limit: 512m
+
+  lander:  # Redpanda Connect: every topic -> Parquet landing zone (bronze) on the lake volume
+    image: redpandadata/connect:4.38.0
+    profiles: [batch]
+    user: "50000:0"  # same uid as Airflow, which seals (renames) finished files
+    command: ["run", "/config/lander.yaml"]
+    volumes: ["./infra/connect:/config:ro", "lake:/lake"]
+    depends_on:
+      bootstrap: {condition: service_completed_successfully}
+    restart: unless-stopped
+    mem_limit: 256m
+
+  airflow:  # standalone (scheduler + webserver + SQLite) in one container; dbt-duckdb in its own venv
+    image: txn-sentinel/airflow:dev
+    build:
+      context: .
+      dockerfile: docker/airflow.Dockerfile
+    profiles: [batch]
+    command: standalone
+    environment:
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/sentinel/airflow/dags
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+      AIRFLOW__WEBSERVER__WORKERS: "1"  # 4 gunicorn workers + a dbt run OOM-killed the webserver at 1.5 GB
+      AIRFLOW__SCHEDULER__PARSING_PROCESSES: "1"
+      PG_HOST: postgres:5432
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+      DBT_LOG_PATH: /tmp/dbt-logs
+      DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
+      # OpenLineage: Airflow task events (provider) and dbt model-level lineage (dbt-ol) both go to Marquez.
+      AIRFLOW__OPENLINEAGE__TRANSPORT: '{"type": "http", "url": "http://marquez:5000", "endpoint": "api/v1/lineage"}'
+      AIRFLOW__OPENLINEAGE__NAMESPACE: txn-sentinel
+      OPENLINEAGE_URL: http://marquez:5000
+      OPENLINEAGE_NAMESPACE: txn-sentinel
+    volumes:
+      - ./dbt:/opt/sentinel/dbt:ro
+      - ./src:/opt/sentinel/src:ro
+      - ./airflow/dags:/opt/sentinel/airflow/dags:ro
+      - lake:/lake
+    ports: ["18080:8080"]
+    depends_on:
+      bootstrap: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs localhost:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+    mem_limit: 2048m
+
+  marquez:  # OpenLineage backend (stretch): lineage of the batch DAG and every dbt model
+    image: marquezproject/marquez:0.51.1
+    profiles: [batch]
+    environment:
+      MARQUEZ_CONFIG: /opt/marquez/marquez.yml
+      MARQUEZ_DB_PASSWORD: ${APP_DB_PASSWORD}
+      JAVA_OPTS: -Xmx320m
+    volumes: ["./infra/marquez/marquez.yml:/opt/marquez/marquez.yml:ro"]
+    ports: ["15000:5000"]
+    depends_on:
+      postgres: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs localhost:5001/healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+    mem_limit: 576m
+
+  marquez-web:
+    image: marquezproject/marquez-web:0.51.1
+    profiles: [batch]
+    environment:
+      MARQUEZ_HOST: marquez
+      MARQUEZ_PORT: "5000"
+      WEB_PORT: "3000"
+    ports: ["13001:3000"]
+    depends_on:
+      marquez: {condition: service_healthy}
+    mem_limit: 192m
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    profiles: [obs]
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=2d"]
+    volumes: ["./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    ports: ["19090:9090"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- localhost:9090/-/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    mem_limit: 384m
+
+  grafana:
+    image: grafana/grafana:11.2.2
+    profiles: [obs]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/txn-sentinel.json
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["13000:3000"]
+    depends_on:
+      prometheus: {condition: service_healthy}
+    mem_limit: 256m
+
+volumes:
+  flink-data:
+  lake:

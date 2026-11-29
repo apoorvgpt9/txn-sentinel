@@ -1,0 +1,9 @@
+sentinel:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: "{{ env_var('LAKE_DIR', '/lake') }}/warehouse/sentinel.duckdb"
+      threads: 2
+      settings:
+        memory_limit: 512MB  # DuckDB would otherwise size itself to the host's RAM, not the container's limit

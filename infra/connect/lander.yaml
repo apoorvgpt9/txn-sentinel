@@ -1,0 +1,47 @@
+# Lake landing: every topic -> Parquet files under /lake/landing/<topic>/dt=<day>/. The batch DAG's `land` step
+# seals finished files into /lake/raw (bronze) with an atomic rename, so dbt never reads a half-written file.
+# Schema-on-read: the raw Kafka value is kept verbatim with its coordinates (topic/partition/offset), so the
+# batch layer can dedupe at-least-once redeliveries exactly and re-type data without re-ingesting.
+input:
+  kafka_franz:
+    seed_brokers: ["redpanda:9092"]
+    topics: [txns.raw, txns.enriched, txns.late, alerts.v1, cdc.customers, cdc.accounts, cdc.kyc_history, cdc.cases]
+    consumer_group: lake-lander
+    start_from_oldest: true
+    batching:
+      count: 20000
+      period: 5s
+
+pipeline:
+  processors:
+    - mapping: |
+        meta dir = @kafka_topic.replace_all(".", "_")
+        root.topic = @kafka_topic
+        root.partition = @kafka_partition.number().int32()
+        root.offset = @kafka_offset.number().int64()
+        root.kafka_key = @kafka_key
+        root.kafka_ts_ms = @kafka_timestamp_unix.number().int64() * 1000
+        root.value = content().string()
+    - group_by_value:
+        value: '${! @dir }'
+    - parquet_encode:
+        default_compression: zstd
+        schema:
+          - {name: topic, type: UTF8}
+          - {name: partition, type: INT32}
+          - {name: offset, type: INT64}
+          - {name: kafka_key, type: UTF8, optional: true}
+          - {name: kafka_ts_ms, type: INT64}
+          - {name: value, type: UTF8}
+
+# A batch that fails to encode is nacked and retried (the pipeline stalls visibly) rather than dropped.
+output:
+  reject_errored:
+    file:
+      path: '/lake/landing/${! @dir }/dt=${! now().ts_format("2006-01-02", "UTC") }/${! uuid_v4() }.parquet'
+      codec: all-bytes
+
+metrics:
+  prometheus: {}
+http:
+  address: 0.0.0.0:4195

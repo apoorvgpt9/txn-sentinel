@@ -1,0 +1,49 @@
+version: 2
+
+models:
+  - name: stg_txns_raw
+    columns:
+      - name: txn_id
+        data_tests: [unique, not_null]
+      - name: account_id
+        data_tests: [not_null]
+      - name: event_time
+        data_tests: [not_null]
+      - name: channel
+        data_tests:
+          - accepted_values: {arguments: {values: [UPI, CARD, IMPS]}}
+      - name: amount
+        data_tests: [not_null]
+  - name: stg_alerts
+    columns:
+      - name: alert_id
+        data_tests: [unique, not_null]
+      - name: rule_id
+        data_tests:
+          - accepted_values: {arguments: {values: [R1, R2, R3, R4]}}
+      - name: severity
+        data_tests:
+          - accepted_values: {arguments: {values: [MEDIUM, HIGH, CRITICAL]}}
+      - name: customer_id
+        data_tests:
+          - relationships: {arguments: {to: ref('stg_customers_current'), field: customer_id}}
+  - name: stg_customers_current
+    columns:
+      - name: customer_id
+        data_tests: [unique, not_null]
+      - name: name_token
+        data_tests: [not_null]
+  - name: stg_kyc_history
+    columns:
+      - name: kyc_event_id
+        data_tests: [unique, not_null]
+      - name: kyc_tier
+        data_tests:
+          - accepted_values: {arguments: {values: [MIN, FULL, ENHANCED]}}
+  - name: stg_cases_current
+    columns:
+      - name: case_id
+        data_tests: [unique, not_null]
+      - name: status
+        data_tests:
+          - accepted_values: {arguments: {values: [OPEN, PROPOSED, CLOSED]}}

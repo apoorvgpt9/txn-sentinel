@@ -1,0 +1,23 @@
+# Marquez (OpenLineage backend). Same as the image's dev config minus OpenSearch, with credentials from env.
+server:
+  applicationConnectors:
+    - type: http
+      port: 5000
+      httpCompliance: RFC7230_LEGACY
+  adminConnectors:
+    - type: http
+      port: 5001
+db:
+  driverClass: org.postgresql.Driver
+  url: jdbc:postgresql://postgres:5432/marquez
+  user: marquez
+  password: ${MARQUEZ_DB_PASSWORD}
+migrateOnStartup: true
+graphql:
+  enabled: true
+search:
+  enabled: false
+logging:
+  level: WARN
+  appenders:
+    - type: console

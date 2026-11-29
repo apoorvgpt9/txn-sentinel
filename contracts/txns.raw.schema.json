@@ -1,0 +1,25 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "txns.raw",
+  "description": "Data contract v1 for raw payment events from the (synthetic) switch. Owner: payments-ingest. Registered in Schema Registry as subject txns.raw-value with BACKWARD compatibility.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["txn_id", "event_ts", "account_id", "channel", "amount", "currency", "payee_id", "city", "lat", "lon",
+               "device_id", "is_injected_fraud"],
+  "properties": {
+    "txn_id": {"type": "string", "pattern": "^TXN-[0-9a-f]{20}$"},
+    "event_ts": {"type": "integer", "minimum": 1600000000000, "description": "event time, epoch millis UTC"},
+    "account_id": {"type": "string", "pattern": "^ACC-[0-9]{7}$"},
+    "channel": {"enum": ["UPI", "CARD", "IMPS"]},
+    "amount": {"type": "number", "exclusiveMinimum": 0, "maximum": 10000000},
+    "currency": {"const": "INR"},
+    "payee_id": {"type": "string", "pattern": "^payee-[0-9]{6}@fakeupi$"},
+    "city": {"type": "string", "minLength": 1},
+    "lat": {"type": "number", "minimum": -90, "maximum": 90},
+    "lon": {"type": "number", "minimum": -180, "maximum": 180},
+    "device_id": {"type": "string", "pattern": "^DEV-[0-9]{7}$"},
+    "card_masked": {"type": ["string", "null"], "pattern": "^4000-00XX-XXXX-[0-9]{4}$"},
+    "is_injected_fraud": {"type": "boolean", "description": "evaluation label only; detection must never read it"},
+    "injected_pattern": {"enum": [null, "velocity", "structuring", "geo_impossible", "new_payee_large"]}
+  }
+}
