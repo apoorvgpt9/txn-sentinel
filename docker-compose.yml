@@ -19,6 +19,15 @@ x-app: &app
     POSTGRES_USER: ${POSTGRES_USER}
     POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
 
+x-flink: &flink
+  image: txn-sentinel/flink:dev
+  build:
+    context: .
+    dockerfile: docker/flink.Dockerfile
+  volumes:
+    - flink-data:/flink-data
+    - ./infra/flink:/opt/sentinel:ro
+
 secrets:
   extra_ca:
     file: ${SSL_CERT_FILE:-/dev/null}
@@ -116,3 +125,55 @@ services:
     depends_on:
       bootstrap: {condition: service_completed_successfully}
     mem_limit: 256m
+
+  jobmanager:
+    <<: *flink
+    profiles: [stream]
+    command: jobmanager
+    ports: ["18082:8081"]
+    environment:
+      FLINK_PROPERTIES: &flink-props |
+        jobmanager.rpc.address: jobmanager
+        rest.address: jobmanager
+        jobmanager.memory.process.size: 900m
+        taskmanager.memory.process.size: 1700m
+        taskmanager.numberOfTaskSlots: 4
+        parallelism.default: 1
+        state.backend.type: rocksdb
+        state.backend.incremental: true
+        execution.checkpointing.interval: 10s
+        state.checkpoints.dir: file:///flink-data/checkpoints
+        state.savepoints.dir: file:///flink-data/savepoints
+        metrics.reporter.prom.factory.class: org.apache.flink.metrics.prometheus.PrometheusReporterFactory
+        metrics.reporter.prom.port: 9249
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs localhost:8081/overview"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  taskmanager:
+    <<: *flink
+    profiles: [stream]
+    command: taskmanager
+    environment:
+      FLINK_PROPERTIES: *flink-props
+    depends_on:
+      jobmanager: {condition: service_healthy}
+    mem_limit: 1800m
+
+  flink-sql:  # one-shot: submits the detection pipeline (one job, statement set) unless already running
+    <<: *flink
+    profiles: [stream]
+    command: ["bash", "/opt/sentinel/submit.sh"]
+    environment:
+      FLINK_PROPERTIES: *flink-props
+    depends_on:
+      taskmanager: {condition: service_started}
+      bootstrap: {condition: service_completed_successfully}
+    restart: "no"
+    mem_limit: 768m
+
+volumes:
+  flink-data:
